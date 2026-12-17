@@ -43,6 +43,15 @@ func isFingerprintedEmbeddedAssetPath(cleanPath string) bool {
 	return true
 }
 
+func applyEmbeddedAssetHeaders(header http.Header, cleanPath string) {
+	// The Sub9API runtime image does not ship a MIME database. Make the
+	// upstream PWA manifest media type independent of that database.
+	if cleanPath == "manifest.webmanifest" {
+		header.Set("Content-Type", "application/manifest+json")
+	}
+	applyStaticAssetCacheHeaders(header, cleanPath)
+}
+
 // applyStaticAssetCacheHeaders sets Cache-Control for long-cacheable static paths.
 // index.html / SPA routes must keep no-cache and are not handled here.
 func applyStaticAssetCacheHeaders(header http.Header, cleanPath string) {
