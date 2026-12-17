@@ -420,6 +420,11 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 		server, err := NewFrontendServer(provider)
 		require.NoError(t, err)
 
+		// Sub9API's app-config block is inert JSON and does not need a nonce.
+		// Provide a deterministic nonce-bearing document for the cache test.
+		server.baseHTML = []byte(`<html><head><script nonce="` + NonceHTMLPlaceholder + `" src="/app.js"></script></head><body></body></html>`)
+		server.cache.SetBaseHTML(server.baseHTML)
+
 		router := gin.New()
 		router.Use(func(c *gin.Context) {
 			c.Set(middleware.CSPNonceKey, c.GetHeader("X-Test-Nonce"))
@@ -719,6 +724,20 @@ func TestFrontendServer_Middleware(t *testing.T) {
 		assert.JSONEq(t, `{"ok":true}`, w.Body.String())
 	})
 
+	t.Run("serves_pwa_manifest_with_explicit_media_type", func(t *testing.T) {
+		server, err := NewFrontendServer(&mockSettingsProvider{settings: map[string]string{}})
+		require.NoError(t, err)
+		for _, serve := range []gin.HandlerFunc{server.Middleware(), ServeEmbeddedFrontend()} {
+			router := gin.New()
+			router.Use(serve)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil))
+			require.Equal(t, http.StatusOK, w.Code)
+			require.Equal(t, "application/manifest+json", w.Header().Get("Content-Type"))
+			require.JSONEq(t, `{"scope":"/","display":"standalone"}`, w.Body.String())
+		}
+	})
+
 	t.Run("skips_alpha_search_post_route", func(t *testing.T) {
 		provider := &mockSettingsProvider{
 			settings: map[string]string{"test": "value"},
@@ -837,6 +856,8 @@ func TestEmbeddedFrontendBypassesBareAPIAliases(t *testing.T) {
 		"/embeddings",
 		"/messages/count_tokens",
 		"/models/gpt-5.5",
+		"/files",
+		"/files/file-123",
 		"/videos",
 		"/tts",
 		"/stt",

@@ -1510,20 +1510,27 @@ func TestGatewayVideoReadFullMiddlewareChainStalledUploadTimeout(t *testing.T) {
 		<-stopPipe
 	}()
 
-	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/files", pr)
+	// Sub9API: bound the pipe itself, since net/http can wait for its request
+	// writer on error even after the HTTP client's deadline has elapsed.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	stopClosingPipe := context.AfterFunc(ctx, func() { _ = pr.CloseWithError(ctx.Err()) })
+	defer stopClosingPipe()
+	defer func() { _ = pr.Close() }()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v1/files", pr)
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Bearer sk-video-alice")
 	req.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
 
-	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{}}
+	client := &http.Client{Transport: &http.Transport{}}
 	start := time.Now()
 	resp, err := client.Do(req)
-	if err == nil {
-		bodyBytes, _ := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		require.Equal(t, http.StatusRequestTimeout, resp.StatusCode, "%s", string(bodyBytes))
-		require.Equal(t, "upload_timeout", gjson.GetBytes(bodyBytes, "error.code").String())
-	}
+	require.NoError(t, err)
+	bodyBytes, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.NoError(t, err)
+	require.Equal(t, http.StatusRequestTimeout, resp.StatusCode, "%s", string(bodyBytes))
+	require.Equal(t, "upload_timeout", gjson.GetBytes(bodyBytes, "error.code").String())
 	require.Less(t, time.Since(start), 2*time.Second, "stalled upload must terminate via forwarded SetReadDeadline")
 
 	// Restore normal upload timeout and verify quota was refunded so a subsequent upload succeeds.

@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"net/http"
 	"strings"
 	"sync"
 
@@ -30,6 +31,10 @@ type latencyWriter struct {
 	observer       requestlatency.Observer
 	contentWritten bool
 }
+
+// Keep the fork's latency wrapper transparent to ResponseController so the
+// upstream upload deadline can reach the network writer.
+func (w *latencyWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *latencyWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
