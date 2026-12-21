@@ -262,16 +262,41 @@ func (h *PaymentHandler) GetLimits(c *gin.Context) {
 	response.Success(c, resp)
 }
 
+// QuoteSubscriptionUpgrade is a read-only, owner-scoped preview. No order
+// or provider resource is created until the user confirms the difference.
+func (h *PaymentHandler) QuoteSubscriptionUpgrade(c *gin.Context) {
+	subject, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		SubscriptionID int64 `json:"subscription_id" binding:"required,gt=0"`
+		PlanID         int64 `json:"plan_id" binding:"required,gt=0"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid upgrade request")
+		return
+	}
+	quote, err := h.paymentService.QuoteSubscriptionUpgrade(c.Request.Context(), subject.UserID, req.SubscriptionID, req.PlanID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, quote)
+}
+
 // CreateOrderRequest is the request body for creating a payment order.
 type CreateOrderRequest struct {
-	Amount            float64 `json:"amount"`
-	PaymentType       string  `json:"payment_type" binding:"required"`
-	OpenID            string  `json:"openid"`
-	WechatResumeToken string  `json:"wechat_resume_token"`
-	ReturnURL         string  `json:"return_url"`
-	PaymentSource     string  `json:"payment_source"`
-	OrderType         string  `json:"order_type"`
-	PlanID            int64   `json:"plan_id"`
+	Separate          bool                              `json:"separate"`
+	Upgrade           *service.SubscriptionUpgradeQuote `json:"upgrade"`
+	Amount            float64                           `json:"amount"`
+	PaymentType       string                            `json:"payment_type" binding:"required"`
+	OpenID            string                            `json:"openid"`
+	WechatResumeToken string                            `json:"wechat_resume_token"`
+	ReturnURL         string                            `json:"return_url"`
+	PaymentSource     string                            `json:"payment_source"`
+	OrderType         string                            `json:"order_type"`
+	PlanID            int64                             `json:"plan_id"`
 	// IsMobile lets the frontend declare its mobile status directly. When
 	// nil we fall back to User-Agent heuristics (which miss iPadOS / some
 	// embedded browsers that strip the "Mobile" keyword).
@@ -292,6 +317,10 @@ func (h *PaymentHandler) CreateOrder(c *gin.Context) {
 		return
 	}
 	if strings.TrimSpace(req.WechatResumeToken) != "" {
+		if req.Upgrade != nil || req.Separate {
+			response.BadRequest(c, "An upgrade cannot resume an ordinary checkout")
+			return
+		}
 		claims, err := h.paymentService.ParseWeChatPaymentResumeToken(req.WechatResumeToken)
 		if err != nil {
 			response.ErrorFrom(c, err)
@@ -308,6 +337,8 @@ func (h *PaymentHandler) CreateOrder(c *gin.Context) {
 		mobile = *req.IsMobile
 	}
 	result, err := h.paymentService.CreateOrder(c.Request.Context(), service.CreateOrderRequest{
+		Separate:        req.Separate,
+		Upgrade:         req.Upgrade,
 		UserID:          subject.UserID,
 		Amount:          req.Amount,
 		PaymentType:     req.PaymentType,

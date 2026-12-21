@@ -163,34 +163,13 @@ func TestPrepDeductBalanceRequiresForceWhenBalanceIsInsufficient(t *testing.T) {
 func TestExecuteRefundUsesActualAvailableBalanceDeduction(t *testing.T) {
 	ctx := context.Background()
 	client := newPaymentConfigServiceTestClient(t)
-	user, err := client.User.Create().
-		SetEmail("refund-execute-clamp@example.com").
-		SetPasswordHash("hash").
-		SetUsername("refund-execute-clamp").
-		Save(ctx)
-	require.NoError(t, err)
-	order, err := client.PaymentOrder.Create().
-		SetUserID(user.ID).
-		SetUserEmail(user.Email).
-		SetUserName(user.Username).
-		SetAmount(100).
-		SetPayAmount(100).
-		SetFeeRate(0).
-		SetRechargeCode("REFUND-EXECUTE-CLAMP").
-		SetOutTradeNo("refund_execute_clamp").
-		SetPaymentType(payment.TypeStripe).
-		SetPaymentTradeNo("").
-		SetOrderType(payment.OrderTypeBalance).
-		SetStatus(OrderStatusCompleted).
-		SetExpiresAt(time.Now().Add(time.Hour)).
-		SetPaidAt(time.Now()).
-		SetClientIP("127.0.0.1").
-		SetSrcHost("api.example.com").
-		Save(ctx)
-	require.NoError(t, err)
-
+	// Fork-local: exercise the provider branch, never simulate a successful
+	// refund by omitting the provider trade reference.
+	order := createCompletedRefundableOrderForTest(t, ctx, client, "refund-execute-clamp")
+	provider := &successRefundProviderTestDouble{}
+	defer replacePaymentProviderFactoryForTest(t, provider)()
 	repo := &mockUserRepo{deductAvailableBalanceFn: func(_ context.Context, id int64, amount float64) (float64, error) {
-		require.Equal(t, user.ID, id)
+		require.Equal(t, order.UserID, id)
 		require.Equal(t, 100.0, amount)
 		return 25, nil
 	}}
@@ -199,9 +178,10 @@ func TestExecuteRefundUsesActualAvailableBalanceDeduction(t *testing.T) {
 		Reason: "concurrent spend", Force: true, DeductionType: payment.DeductionTypeBalance, BalanceToDeduct: 100,
 	}
 
-	result, err := (&PaymentService{entClient: client, userRepo: repo}).ExecuteRefund(ctx, plan)
+	result, err := (&PaymentService{entClient: client, userRepo: repo, loadBalancer: &captureLoadBalancer{}}).ExecuteRefund(ctx, plan)
 	require.NoError(t, err)
 	require.True(t, result.Success)
+	require.Equal(t, 1, provider.refundCalls)
 	require.Equal(t, 25.0, plan.BalanceToDeduct)
 	require.Equal(t, 25.0, result.BalanceDeducted)
 	audit, err := client.PaymentAuditLog.Query().

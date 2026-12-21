@@ -9,8 +9,8 @@ export default {
       "refundLink": "Read the full refund rules",
       "rechargeLink": "How to top up or buy a subscription",
       "upgradeTitle": "Plan upgrades",
-      "upgrade": "Contact an administrator to upgrade a valid subscription for a plan currently on sale to a higher tier. Credit depends on its actual payment or carried-forward value, remaining validity and monthly quota. The final quote requires manual confirmation.",
-      "upgradeActivation": "After the additional payment is verified and the upgrade is completed, the old subscription ends and the new plan starts immediately with a full 30 days and fresh applicable weekly/monthly quota windows. On the API Keys page, switch the keys you want to use to the new plan’s group; keys are not switched automatically.",
+      "upgrade": "Choose Upgrade in My Subscriptions for a quote based on paid or carried-forward value, remaining time and monthly quota. Contact support for complex orders.",
+      "upgradeActivation": "When an online upgrade completes, the old plan ends, its keys move automatically and the new plan starts immediately with a full 30 days and fresh weekly/monthly quotas. For a separate plan, switch groups or create a key.",
       "upgradeWarning": "Do not buy another plan as a substitute for an upgrade: normal purchase or deferred renewal rules will apply.",
       "upgradeLink": "Read the full upgrade rules"
     },
@@ -273,11 +273,11 @@ export default {
       },
       "upgrade": {
         "title": "How do I upgrade or downgrade a subscription?",
-        "lead": "Contact an administrator to upgrade a valid subscription for a plan currently on sale to a higher tier. Legacy, expired or invalid subscriptions are ineligible. Each upgrade covers one subscription; other subscriptions are not merged or credited.",
-        "step1": "Ask an administrator for a quote. Credit equals the current subscription’s acquisition value multiplied by the smaller of its remaining validity fraction and remaining monthly quota fraction, rounded down to the nearest cent. Ordinary purchases use the amount actually paid, excluding discounts. Monthly quota uses cumulative consumption in the current monthly window, rather than weekly usage alone.",
+        "lead": "Choose Upgrade to a higher tier in My Subscriptions for a valid plan currently on sale. Legacy, expired or invalid subscriptions are ineligible. Each upgrade covers one subscription; other subscriptions are not merged or credited.",
+        "step1": "Credit applies only to this order, not as a cash or balance refund. Credit equals the current subscription’s acquisition value multiplied by the smaller of its remaining validity fraction and remaining monthly quota fraction, rounded down to the nearest cent. Ordinary purchases use the service principal actually paid, excluding fees and discounts. Monthly quota uses cumulative consumption in the current monthly window, rather than weekly usage alone.",
         "step2": "Example: a Starter plan paid at ¥120 has 27 of 30 days left and 70% of its monthly quota remaining. Credit is ¥84; upgrading to a Standard plan priced at ¥230 costs ¥146 extra. Exhausted monthly quota gives zero credit. Free gifts and manually issued benefits without an actual payment are not credited. Prepaid renewals or complex payment histories require individual reconciliation. If you keep using the old quota after a quote, it must be recalculated before processing.",
-        "step3": "Once an administrator verifies the additional payment and completes the upgrade, the old subscription ends and its unused quota is not carried over. The new plan starts immediately with a full 30 days and fresh applicable weekly/monthly windows; subsequent resets follow the existing window rules. Do not buy another plan instead of requesting an upgrade: normal subscription and deferred renewal rules still apply to direct purchases.",
-        "step4": "Upgrading does not automatically switch API key groups. On the API Keys page, switch the keys you want to use to the new plan’s group. Keys left in other groups will not automatically use the new plan’s quota.",
+        "step3": "Once the additional payment is verified and the upgrade completes, the old subscription ends and its unused quota is not carried over. The new plan starts immediately with a full 30 days and fresh applicable weekly/monthly windows; subsequent resets follow the existing window rules. Do not buy another plan instead of requesting an upgrade: normal subscription and deferred renewal rules still apply to direct purchases.",
+        "step4": "Online upgrades move the old group’s API keys automatically. Separate purchases keep both plans independent: switch groups or create a key. Renewing the same tier extends expiry without resetting quotas.",
         "step5": "Further upgrades use the current subscription. Its acquisition value is the previous credit plus the previous actual additional payment; previously credited subscriptions cannot be reused. Immediate downgrades are not available during the current term. Buy a lower tier after expiry; consumed quota is not recalculated and tier price differences are not refunded."
       }
     }

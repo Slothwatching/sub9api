@@ -45,6 +45,16 @@ describe('order status filtering', () => {
     expect(api.getMyOrders).toHaveBeenCalledTimes(3)
   })
 
+  it('offers user refunds for eligible balance orders, not subscriptions', async () => {
+    api.getRefundEligibleProviders.mockResolvedValue({ data: { provider_instance_ids: ['7'] } })
+    const wrapper = await openOrders()
+    const vm = wrapper.vm as unknown as { canRequestRefund(order: Record<string, string>): boolean }
+    const order = { status: 'COMPLETED', provider_instance_id: '7', order_type: 'balance' }
+    expect(vm.canRequestRefund(order)).toBe(true)
+    expect(vm.canRequestRefund({ ...order, order_type: 'subscription' })).toBe(false)
+    expect(vm.canRequestRefund({ ...order, status: 'PAID' })).toBe(false)
+  })
+
   it('keeps the current page on manual refresh', async () => {
     const wrapper = await openOrders()
     await wrapper.get('[title="common.refresh"]').trigger('click')

@@ -117,6 +117,7 @@ func (h *PaymentHandler) RetryFulfillment(c *gin.Context) {
 }
 
 type AdminPaymentOrderResult struct {
+	PlanChange            string     `json:"plan_change,omitempty"`
 	ScheduledActivationAt *time.Time `json:"scheduled_activation_at,omitempty"`
 	ID                    int64      `json:"id"`
 	UserID                int64      `json:"user_id"`
@@ -177,6 +178,7 @@ func sanitizeAdminPaymentOrderForResponse(order *dbent.PaymentOrder) *AdminPayme
 		return nil
 	}
 	return &AdminPaymentOrderResult{
+		PlanChange:            service.PaymentPlanChange(order),
 		ScheduledActivationAt: service.PaymentOrderScheduledActivation(order),
 		ID:                    order.ID,
 		UserID:                order.UserID,

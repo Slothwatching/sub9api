@@ -109,6 +109,7 @@ export interface CheckoutInfoResponse {
 // ==================== Orders ====================
 
 export interface PaymentOrder {
+  plan_change?: 'exchanged' | 'upgrade' | 'separate'
   scheduled_activation_at?: string
   id: number
   user_id: number
@@ -196,7 +197,27 @@ export interface ProviderInstance {
 
 // ==================== Request / Response ====================
 
+// Fork-local: the quote is echoed unchanged for server revalidation, not
+// calculated from the subscription card's rounded usage display.
+export interface SubscriptionUpgradeQuote {
+  subscription_id: number
+  source_order_id: number
+  source_group_id: number
+  source_expiry_ms: number
+  plan_id: number
+  target_group_id: number
+  quoted_at_ms: number
+  principal_cents: number
+  price_cents: number
+  credit_cents: number
+  due_cents: number
+  fee_rate: number
+  signature: string
+}
+
 export interface CreateOrderRequest {
+  upgrade?: SubscriptionUpgradeQuote
+  separate?: boolean
   amount: number
   payment_type: string
   order_type: string

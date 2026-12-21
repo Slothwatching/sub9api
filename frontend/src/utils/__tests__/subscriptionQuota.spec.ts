@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
-import { getExpirationDateRelation, getRemainingExpiryDuration } from '../subscriptionQuota'
+import type { UserSubscription } from '@/types'
+import { getExpirationDateRelation, getRemainingExpiryDuration, weeklyQuotaExhausted } from '../subscriptionQuota'
+
+it('shows the weekly prompt at the exact limit but not after reset or expiry', () => {
+  const now = Date.parse('2026-10-09T00:00:00Z')
+  const sub = { status: 'active', group: { weekly_limit_usd: 30 }, weekly_usage_usd: 30, weekly_window_start: '2026-10-02T00:00:01Z' } as UserSubscription
+  expect(weeklyQuotaExhausted(sub, now)).toBe(true)
+  expect(weeklyQuotaExhausted({ ...sub, weekly_usage_usd: 29.999 }, now)).toBe(false)
+  expect(weeklyQuotaExhausted(sub, now + 1000)).toBe(false)
+  expect(weeklyQuotaExhausted({ ...sub, expires_at: new Date(now).toISOString() }, now)).toBe(false)
+  expect(weeklyQuotaExhausted({ ...sub, status: 'suspended' }, now)).toBe(false)
+})
 
 describe('subscription expiry timing', () => {
   it('uses local calendar dates for today and tomorrow', () => {

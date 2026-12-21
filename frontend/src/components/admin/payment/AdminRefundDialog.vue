@@ -41,6 +41,7 @@
           <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</span>
           <span class="font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol }}{{ order?.pay_amount?.toFixed(2) }}</span>
         </div>
+        <p v-if="order?.plan_change === 'upgrade'" class="mt-2 text-sm text-amber-700 dark:text-amber-300">{{ t('planChange.refundReview') }}</p>
         <div v-if="actuallyRefunded > 0" class="mt-1 flex justify-between text-sm">
           <span class="text-gray-500 dark:text-gray-400">{{ t('payment.admin.alreadyRefunded') }}</span>
           <span class="font-medium text-red-600 dark:text-red-400">{{ creditedAmountSymbol }}{{ actuallyRefunded.toFixed(2) }}</span>
@@ -103,7 +104,7 @@
             step="0.01"
             min="0.01"
             :max="maxRefundable"
-            :readonly="refundRemainder"
+            :readonly="refundRemainder || !!(order?.plan_change && order.status === 'FAILED')"
             class="input pl-7"
             required
           />

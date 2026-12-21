@@ -20,6 +20,8 @@ const routerResolve = vi.hoisted(() => vi.fn(() => ({ href: '/payment/stripe?moc
 const createOrder = vi.hoisted(() => vi.fn())
 const refreshUser = vi.hoisted(() => vi.fn())
 const fetchActiveSubscriptions = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+const quoteUpgrade = vi.hoisted(() => vi.fn())
+const held = vi.hoisted(() => [] as Array<Record<string, unknown>>)
 const showError = vi.hoisted(() => vi.fn())
 const showInfo = vi.hoisted(() => vi.fn())
 const showWarning = vi.hoisted(() => vi.fn())
@@ -73,7 +75,7 @@ vi.mock('@/stores/payment', () => ({
 
 vi.mock('@/stores/subscriptions', () => ({
   useSubscriptionStore: () => ({
-    activeSubscriptions: [],
+    activeSubscriptions: held,
     fetchActiveSubscriptions,
   }),
 }))
@@ -98,6 +100,7 @@ vi.mock('@/stores', async () => {
 
 vi.mock('@/api/payment', () => ({
   paymentAPI: {
+    quoteUpgrade,
     getCheckoutInfo,
   },
 }))
@@ -906,6 +909,58 @@ describe('PaymentView catalog links', () => {
   })
 })
 
+
+// Fork-local: changing plans must never silently submit a full-price order.
+describe('explicit upgrade and separate purchase', () => {
+  beforeEach(() => {
+    appStoreState.setPublicSettings({ subscription_enabled: true })
+    held.push({ id: 12, group_id: 2, group: { platform: 'openai', monthly_limit_usd: 100 } })
+    quoteUpgrade.mockReset()
+  })
+  afterEach(() => { held.length = 0 })
+  it('uses the signed difference for method limits, fees and checkout', async () => {
+    const quote = { subscription_id: 12, plan_id: 7, target_group_id: 3, principal_cents: 12000, price_cents: 23000, credit_cents: 8400, due_cents: 14600, fee_rate: 2, signature: 'fixture' }
+    quoteUpgrade.mockResolvedValue({ data: quote })
+    const wrapper = await mountSubscriptionConfirm({ plan: { price: 230, monthly_limit_usd: 200 }, checkout: { recharge_fee_rate: 2 }, method: { single_max: 150 } }, { upgrade: '12' })
+    const card = wrapper.getComponent(SubscriptionPlanCard)
+    card.vm.$emit('select', card.props('plan'))
+    await flushPromises()
+    expect(quoteUpgrade).toHaveBeenCalledWith(12, 7)
+    expect(wrapper.get('[data-testid="upgrade-quote"]').text()).toContain('84')
+    const vm = wrapper.vm as unknown as { subTotalAmount: number; confirmSubscribe(): Promise<void> }
+    expect(vm.subTotalAmount).toBe(148.92)
+    createOrder.mockRejectedValue({ reason: 'PAYMENT_GATEWAY_ERROR' })
+    await vm.confirmSubscribe()
+    expect(createOrder).toHaveBeenCalledTimes(1)
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ amount: 146, plan_id: 7, upgrade: quote }))
+    wrapper.unmount()
+  })
+  it('fails closed without a quote', async () => {
+    quoteUpgrade.mockRejectedValue(new Error('ineligible'))
+    const wrapper = await mountSubscriptionConfirm({ plan: { monthly_limit_usd: 200 } }, { upgrade: '12' })
+    const card = wrapper.getComponent(SubscriptionPlanCard)
+    card.vm.$emit('select', card.props('plan'))
+    await flushPromises()
+    await (wrapper.vm as unknown as { confirmSubscribe(): Promise<void> }).confirmSubscribe()
+    expect(createOrder).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="alert"]').text()).toContain('planChange.unavailable')
+    wrapper.unmount()
+  })
+  it('excludes held groups and sends separate intent without credit', async () => {
+    const hidden = await mountSubscriptionConfirm({ plan: { group_id: 2 } }, { separate: '1' })
+    expect(hidden.findComponent(SubscriptionPlanCard).exists()).toBe(false)
+    hidden.unmount()
+    const wrapper = await mountSubscriptionConfirm({}, { separate: '1' })
+    const card = wrapper.getComponent(SubscriptionPlanCard)
+    card.vm.$emit('select', card.props('plan'))
+    await flushPromises()
+    createOrder.mockRejectedValue({ reason: 'UPGRADE_PENDING' })
+    await (wrapper.vm as unknown as { confirmSubscribe(): Promise<void> }).confirmSubscribe()
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ amount: 128, separate: true }))
+    expect(quoteUpgrade).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})
 
 describe('invalid renewal policy checkout isolation', () => {
   it('blocks catalog/group subscription entry and confirmation but still creates balance orders', async () => {

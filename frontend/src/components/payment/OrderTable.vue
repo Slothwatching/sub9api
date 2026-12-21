@@ -31,6 +31,7 @@
     </template>
     <template #cell-status="{ value, row }">
       <div v-if="(value === 'SCHEDULED' || value === 'PAID') && row.scheduled_activation_at" class="text-xs leading-5 text-primary-700 dark:text-primary-300">{{ t('renewal.scheduled') }}<br />{{ formatDate(row.scheduled_activation_at) }}</div>
+      <span v-else-if="value === 'FAILED' && row.paid_at" class="text-xs text-amber-700 dark:text-amber-300">{{ t('planChange.review') }}</span>
       <OrderStatusBadge v-else :status="value" />
     </template>
     <template #cell-created_at="{ value }">

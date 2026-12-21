@@ -100,6 +100,9 @@
                   </span>
                 </div>
 
+                <router-link v-if="weeklyQuotaExhausted(subscription)" to="/subscriptions" class="block text-xs font-medium text-amber-700 underline dark:text-amber-300">
+                  {{ t('planChange.weeklyLink') }}
+                </router-link>
                 <div v-if="subscription.group?.weekly_limit_usd" class="flex items-center gap-2">
                   <span class="w-8 flex-shrink-0 text-[10px] text-gray-500">{{
                     t('subscriptionProgress.weekly')
@@ -184,7 +187,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { useSubscriptionStore } from '@/stores'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import type { UserSubscription } from '@/types'
-import { getExpirationDateRelation } from '@/utils/subscriptionQuota'
+import { getExpirationDateRelation, weeklyQuotaExhausted } from '@/utils/subscriptionQuota'
 
 const { t } = useI18n()
 

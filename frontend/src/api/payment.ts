@@ -7,6 +7,7 @@ import { apiClient } from './client'
 import type {
   PaymentConfig,
   SubscriptionPlan,
+  SubscriptionUpgradeQuote,
   MethodLimitsResponse,
   CheckoutInfoResponse,
   CreateOrderRequest,
@@ -32,6 +33,10 @@ export const paymentAPI = {
   /** Get available subscription plans */
   getPlans() {
     return apiClient.get<SubscriptionPlan[]>('/payment/plans')
+  },
+
+  quoteUpgrade(subscription_id: number, plan_id: number) {
+    return apiClient.post<SubscriptionUpgradeQuote>('/payment/subscription-upgrade/quote', { subscription_id, plan_id })
   },
 
   /** Get all checkout page data in a single call */

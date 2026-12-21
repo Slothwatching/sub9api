@@ -121,6 +121,12 @@
           <template v-else-if="activeTab === 'subscription'">
             <SubscriptionRenewalNotice :info="checkout.subscription_renewal" />
             <BillingPolicyNotice context="subscription" />
+            <!-- Fork-local: independent purchases and quoted upgrades have different key and quota semantics. -->
+            <section v-if="changing" class="card space-y-2 p-5 text-sm" data-testid="plan-change">
+              <h3 class="font-semibold">{{ upgrading ? t('planChange.upgrade') : t('planChange.separate') }} <span v-if="upgrading && source">· {{ source.group?.name || `#${source.group_id}` }}</span></h3>
+              <p>{{ upgrading ? t('planChange.terms') : t('planChange.independent') }}</p>
+              <button type="button" class="text-primary-600 underline dark:text-primary-400" :disabled="submitting" @click="router.push('/subscriptions')">{{ t('planChange.back') }}</button>
+            </section>
             <!-- Subscription confirm (inline, replaces plan list) -->
             <p v-if="checkout.subscription_renewal_error" role="alert" class="card border border-amber-300 p-5 font-semibold text-amber-900 dark:border-amber-700 dark:text-amber-200">{{ t('payment.errors.INVALID_RENEWAL_POLICY') }}</p>
             <template v-else-if="selectedPlan">
@@ -176,14 +182,25 @@
                   </div>
                 </div>
               </div>
-              <div v-if="enabledMethods.length >= 1" class="card p-6">
+              <section v-if="upgrading" aria-live="polite" class="card space-y-2 p-5 text-sm" data-testid="upgrade-quote">
+                <p v-if="quoting">{{ t('common.loading') }}</p>
+                <template v-else-if="quote">
+                  <p class="flex justify-between"><span>{{ t('planChange.principal') }}</span>{{ formatPaymentAmount(quote.principal_cents / 100, 'CNY', localeCode) }}</p>
+                  <p class="flex justify-between text-emerald-700 dark:text-emerald-300"><span>{{ t('planChange.credit') }}</span>−{{ formatPaymentAmount(quote.credit_cents / 100, 'CNY', localeCode) }}</p>
+                  <p class="flex justify-between font-semibold"><span>{{ t('planChange.due') }}</span>{{ formatPaymentAmount(quote.due_cents / 100, 'CNY', localeCode) }}</p>
+                  <p>{{ t('planChange.timing') }}</p>
+                </template>
+                <p v-else-if="unavailable" role="alert">{{ t('planChange.unavailable') }}</p>
+                <button type="button" class="text-primary-600 underline dark:text-primary-400" :disabled="quoting || submitting" @click="refreshQuote">{{ t('planChange.refresh') }}</button>
+              </section>
+              <div v-if="enabledMethods.length >= 1 && ready" class="card p-6">
                 <PaymentMethodSelector
                   :methods="subMethodOptions"
                   :selected="selectedMethod"
                   @select="selectedMethod = $event"
                 />
               </div>
-              <div v-if="feeRate > 0 && selectedPlan.price > 0" class="card p-6">
+              <div v-if="ready && feeRate > 0 && selectedPlan.price > 0" class="card p-6">
                 <div class="space-y-2 text-sm">
                   <div class="flex justify-between">
                     <span class="text-gray-500 dark:text-gray-400">{{ t('payment.amountLabel') }}</span>
@@ -199,26 +216,26 @@
                   </div>
                 </div>
               </div>
-              <button :class="['btn w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!canSubmitSubscription || submitting" @click="confirmSubscribe">
+              <button v-if="ready" :class="['btn w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!canSubmitSubscription || submitting" @click="confirmSubscribe">
                 <span v-if="submitting" class="flex items-center justify-center gap-2">
                   <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
                   {{ t('common.processing') }}
                 </span>
                 <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
               </button>
-              <button class="btn btn-secondary w-full" @click="selectedPlan = null">{{ t('common.cancel') }}</button>
+              <button class="btn btn-secondary w-full" :disabled="submitting" @click="selectedPlan = null">{{ t('common.cancel') }}</button>
             </template>
             <!-- Plan list -->
             <template v-else>
-              <div v-if="checkout.plans.length === 0" class="card py-16 text-center">
+              <div v-if="plans.length === 0" class="card py-16 text-center">
                 <Icon name="gift" size="xl" class="mx-auto mb-3 text-gray-300 dark:text-dark-600" />
-                <p class="text-gray-500 dark:text-gray-400">{{ t('payment.noPlans') }}</p>
+                <p class="text-gray-500 dark:text-gray-400">{{ changing ? t('planChange.empty') : t('payment.noPlans') }}</p>
               </div>
               <div v-else :class="planGridClass">
-                <SubscriptionPlanCard v-for="plan in checkout.plans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlan" />
+                <SubscriptionPlanCard v-for="plan in plans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlan" />
               </div>
               <!-- Active subscriptions (compact, below plan list) -->
-              <div v-if="activeSubscriptions.length > 0">
+              <div v-if="!changing && activeSubscriptions.length > 0">
                 <p class="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.activeSubscription') }}</p>
                 <div class="space-y-2">
                   <div v-for="sub in activeSubscriptions" :key="sub.id"
@@ -296,6 +313,7 @@ import { useSubscriptionStore } from '@/stores/subscriptions'
 import { useAppStore } from '@/stores'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { paymentAPI } from '@/api/payment'
+import { usePlanChange } from './usePlanChange'
 import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
 import { isMobileDevice } from '@/utils/device'
 import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel, type PeakRateFields } from '@/utils/peak-rate'
@@ -597,9 +615,11 @@ const subscriptionUsdToCnyRate = computed(() => {
 const rechargeBonusTiers = computed(() => normalizeRechargeBonusTiers(checkout.value.recharge_bonus_tiers))
 const rechargeBonusMode = computed(() => normalizeRechargeBonusMode(checkout.value.recharge_bonus_mode))
 
+const { upgrading, changing, source, plans, quote, quoting, unavailable, refreshQuote, resetQuote, ready, basePrice } = usePlanChange(checkout, activeSubscriptions, selectedPlan)
+
 // Adaptive grid: center single card, 2-col for 2 plans, 3-col for 3+
 const planGridClass = computed(() => {
-  const n = checkout.value.plans.length
+  const n = plans.value.length
   if (n <= 2) return 'grid grid-cols-1 gap-5 sm:grid-cols-2'
   return 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
 })
@@ -737,7 +757,7 @@ const canSubmit = computed(() =>
 )
 
 const subPaymentAmount = computed(() => {
-  const price = selectedPlan.value?.price ?? 0
+  const price = basePrice.value
   return subscriptionPaymentAmountForCurrency(price, selectedCurrency.value)
 })
 
@@ -760,7 +780,7 @@ function subscriptionTotalAmountForCurrency(value: number, currency: string): nu
 
 // Subscription-specific: method options based on gateway pay amount
 const subMethodOptions = computed<PaymentMethodOption[]>(() => {
-  const price = selectedPlan.value?.price ?? 0
+  const price = basePrice.value
   return enabledMethods.value.map((type) => {
     const ml = visibleMethods.value[type]
     const currency = normalizePaymentCurrency(ml?.currency)
@@ -768,7 +788,7 @@ const subMethodOptions = computed<PaymentMethodOption[]>(() => {
       type,
       display_name: ml?.display_name,
       fee_rate: ml?.fee_rate ?? 0,
-      available: ml?.available !== false && amountFitsMethod(subscriptionTotalAmountForCurrency(price, currency), type),
+      available: (!upgrading.value || currency === 'CNY') && ml?.available !== false && amountFitsMethod(subscriptionTotalAmountForCurrency(price, currency), type),
     }
   })
 })
@@ -776,6 +796,7 @@ const subMethodOptions = computed<PaymentMethodOption[]>(() => {
 const canSubmitSubscription = computed(() =>
   selectedPlan.value !== null
     && !checkout.value.subscription_renewal_error
+    && ready.value && (!upgrading.value || selectedCurrency.value === 'CNY')
     && amountFitsMethod(subTotalAmount.value, selectedMethod.value)
     && selectedLimit.value?.available !== false
 )
@@ -849,7 +870,7 @@ async function handleSubmitRecharge() {
 
 async function confirmSubscribe() {
   if (!canSubmitSubscription.value || !selectedPlan.value || submitting.value) return
-  await createOrder(selectedPlan.value.price, 'subscription', selectedPlan.value.id)
+  await createOrder(basePrice.value, 'subscription', selectedPlan.value.id)
 }
 
 async function createOrder(orderAmount: number, orderType: OrderType, planId?: number, options: CreateOrderOptions = {}) {
@@ -869,6 +890,13 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
       forceQRCode: !!(checkout.value.alipay_force_qrcode && normalizeVisibleMethod(requestType) === 'alipay'),
       mobilePrecreateDeepLink: checkout.value.alipay_mobile_precreate_deep_link === true,
     })
+    if (orderType === 'subscription' && changing.value) {
+      if (!ready.value || planId !== selectedPlan.value?.id || options.wechatResumeToken || options.openid) return
+      if (upgrading.value) {
+        if (!quote.value) return
+        payload.upgrade = { ...quote.value }
+      } else payload.separate = true
+    }
     if (options.openid) {
       payload.openid = options.openid
     }
@@ -1003,7 +1031,10 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
   } catch (err: unknown) {
     const apiErr = err as Record<string, unknown>
-    if (apiErr.reason === 'TOO_MANY_PENDING') {
+    if (apiErr.reason === 'UPGRADE_UNAVAILABLE' || apiErr.reason === 'UPGRADE_PENDING' || apiErr.reason === 'UPGRADE_USE_QR') {
+      if (apiErr.reason === 'UPGRADE_UNAVAILABLE') resetQuote()
+      errorMessage.value = t(apiErr.reason === 'UPGRADE_PENDING' ? 'planChange.pending' : apiErr.reason === 'UPGRADE_USE_QR' ? 'planChange.qr' : 'planChange.unavailable')
+    } else if (apiErr.reason === 'TOO_MANY_PENDING') {
       const metadata = apiErr.metadata as Record<string, unknown> | undefined
       errorMessage.value = t('payment.errors.tooManyPending', { max: metadata?.max || '' })
       errorHintMessage.value = ''
@@ -1079,7 +1110,8 @@ function shouldFallbackToDesktopQr(err: unknown, paymentMethod: string, attempte
 }
 
 async function attemptMobileQrFallback(err: unknown, context: MobileQrFallbackContext): Promise<boolean> {
-  if (!shouldFallbackToDesktopQr(err, context.paymentType, context.attempted)) {
+  // Do not retry an ambiguous payment as a second, full-price order.
+  if ((changing.value && context.orderType === 'subscription') || !shouldFallbackToDesktopQr(err, context.paymentType, context.attempted)) {
     return false
   }
 
@@ -1219,6 +1251,12 @@ onMounted(async () => {
       } else {
         removeRecoverySnapshot()
       }
+    }
+    if (changing.value) {
+      if (!subscriptionEnabled.value) return
+      activeTab.value = 'subscription'
+      await subscriptionStore.fetchActiveSubscriptions(true)
+      return
     }
     await resumeWechatPaymentFromQuery()
     // balance_disabled → the tabs watcher above moves activeTab to the subscription tab (when enabled).

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/paymentauditlog"
 	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
@@ -211,15 +212,27 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	if err != nil {
 		return nil, nil, infraerrors.NotFound("NOT_FOUND", "order not found")
 	}
+	// Fork-local: an exchanged order has already transferred its residual
+	// value. Never refund it again or deduct days from a later subscription.
+	if o.ProviderSnapshot[upgradeConsumedKey] != nil {
+		return nil, nil, infraerrors.Conflict("UPGRADE_CREDIT_USED", "Order already exchanged for upgrade credit")
+	}
+	upgrade, err := readUpgrade(o)
+	if err != nil {
+		return nil, nil, err
+	}
 	unassignedRenewal := false
 	if snap, snapErr := readSubscriptionRenewal(o); snapErr != nil {
 		return nil, nil, snapErr
-	} else if snap != nil {
+	} else if snap != nil || upgrade != nil || o.ProviderSnapshot[separateKey] == true {
 		assigned, lookupErr := hasPaymentSubscriptionAssignmentAudit(ctx, s.entClient, o.ID)
 		if lookupErr != nil {
 			return nil, nil, lookupErr
 		}
 		unassignedRenewal = !assigned && o.PaidAt != nil
+		if upgrade != nil && assigned && deduct {
+			return nil, nil, infraerrors.Conflict("UPGRADE_MANUAL_REVIEW", "Review the upgraded entitlement manually; automatic full-term deduction is unavailable")
+		}
 	}
 	// REFUND_PENDING 只能通过 QueryAndFinalizeRefund 收敛：重新发起会重复扣减并向网关重复退款。
 	ok := []string{OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed}
@@ -244,6 +257,9 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	if !inst.RefundEnabled {
 		return nil, nil, infraerrors.Forbidden("REFUND_DISABLED", "refund is not enabled for this provider")
 	}
+	if strings.TrimSpace(o.PaymentTradeNo) == "" {
+		return nil, nil, missingRefundTrade()
+	}
 	if math.IsNaN(amt) || math.IsInf(amt, 0) {
 		return nil, nil, infraerrors.BadRequest("INVALID_AMOUNT", "invalid refund amount")
 	}
@@ -251,11 +267,11 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 		amt = o.Amount
 	}
 	orderCurrency := PaymentOrderCurrency(o)
-	if amt-o.Amount > paymentAmountToleranceForCurrency(orderCurrency) {
+	if amt > o.Amount {
 		return nil, nil, infraerrors.BadRequest("REFUND_AMOUNT_EXCEEDED", "refund amount exceeds recharge")
 	}
-	if unassignedRenewal && math.Abs(amt-o.Amount) > paymentAmountToleranceForCurrency(orderCurrency) {
-		return nil, nil, infraerrors.BadRequest("INVALID_AMOUNT", "a scheduled renewal can only be refunded in full before activation")
+	if unassignedRenewal && amt != o.Amount {
+		return nil, nil, infraerrors.BadRequest("INVALID_AMOUNT", "an unassigned subscription can only be refunded in full")
 	}
 	ga := calculateGatewayRefundAmount(o.Amount, o.PayAmount, amt, orderCurrency)
 	var previousRefundAmount float64
@@ -352,7 +368,16 @@ func (s *PaymentService) invalidateRefundBalanceCache(ctx context.Context, userI
 	s.redeemService.invalidateRedeemCaches(ctx, userID, &RedeemCode{Type: RedeemTypeBalance})
 }
 
+// Fork-local: a missing gateway reference is not evidence of a refund. Do
+// not deduct balance/days or write REFUND_SUCCESS without a provider result.
+func missingRefundTrade() error {
+	return infraerrors.Conflict("REFUND_TRADE_REQUIRED", "Missing provider trade reference; verify settlement with the merchant before refunding")
+}
+
 func (s *PaymentService) ExecuteRefund(ctx context.Context, p *RefundPlan) (*RefundResult, error) {
+	if strings.TrimSpace(p.Order.PaymentTradeNo) == "" {
+		return nil, missingRefundTrade()
+	}
 	if p.previousRefundAmount > 0 {
 		return s.executeRemainingBalanceRefund(ctx, p)
 	}
@@ -360,7 +385,24 @@ func (s *PaymentService) ExecuteRefund(ctx context.Context, p *RefundPlan) (*Ref
 	if p.ScheduledRenewal {
 		statuses = []string{OrderStatusScheduled, OrderStatusPaid, OrderStatusFailed, OrderStatusRefundFailed}
 	}
-	c, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusIn(statuses...)).SetStatus(OrderStatusRefunding).Save(ctx)
+	claim := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusIn(statuses...))
+	if p.Order.OrderType == payment.OrderTypeSubscription {
+		// Reject a refund prepared before a concurrent upgrade spent this order.
+		claim.Where(func(sel *sql.Selector) {
+			col := sel.C(paymentorder.FieldProviderSnapshot)
+			sel.Where(sql.Or(sql.IsNull(col), sql.Not(sqljson.HasKey(col, sqljson.Path(upgradeConsumedKey)))))
+			if p.ScheduledRenewal {
+				// A retry may have assigned the term after PrepareRefund and then
+				// failed during cache invalidation. Never refund it as unassigned.
+				audit := sql.Table(paymentauditlog.Table)
+				sel.Where(sql.NotExists(sql.Select(audit.C(paymentauditlog.FieldID)).From(audit).Where(sql.And(
+					sql.EQ(audit.C(paymentauditlog.FieldOrderID), strconv.FormatInt(p.OrderID, 10)),
+					sql.In(audit.C(paymentauditlog.FieldAction), "SUBSCRIPTION_ASSIGNED", "SUBSCRIPTION_SUCCESS"),
+				))))
+			}
+		})
+	}
+	c, err := claim.SetStatus(OrderStatusRefunding).Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("lock: %w", err)
 	}
@@ -413,9 +455,8 @@ func (s *PaymentService) ExecuteRefund(ctx context.Context, p *RefundPlan) (*Ref
 }
 
 func (s *PaymentService) gwRefund(ctx context.Context, p *RefundPlan) (*payment.RefundResponse, error) {
-	if p.Order.PaymentTradeNo == "" {
-		s.writeRefundAuditLog(ctx, p.Order.ID, "REFUND_NO_TRADE_NO", "admin", map[string]any{"detail": "skipped"})
-		return &payment.RefundResponse{Status: payment.ProviderStatusSuccess}, nil
+	if strings.TrimSpace(p.Order.PaymentTradeNo) == "" {
+		return nil, missingRefundTrade()
 	}
 
 	// Use the exact provider instance that created this order, not a random one

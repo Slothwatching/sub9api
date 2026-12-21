@@ -1,4 +1,19 @@
 export default {
+  planChange: {
+    refundReview: 'Only the difference was charged. Before assignment refund the full payment without deducting days. After assignment review entitlements manually. The previous plan and credit are not restored automatically.',
+    weekly: 'Weekly quota used up. You can wait for the next reset. Renewing the same tier only extends expiry; it does not reset quota.',
+    weeklyLink: 'Weekly quota used up · See reset, upgrade or additional plan options',
+    short: 'Upgrade with credit, or keep both plans and switch or create an API key.',
+    upgrade: 'Upgrade to a higher tier', separate: 'Buy a separate plan', back: 'Back to my subscriptions',
+    terms: 'Select a plan for a quote. Credit is the service principal multiplied by the lower of the remaining time and monthly quota percentages, rounded down to a cent. No cash or balance refund. On completion the old plan ends, its keys move automatically, and a new 30-day term and weekly/monthly quotas start.',
+    independent: 'No credit or automatic key migration. Both plans remain independent. Switch groups or create a key under API Keys to use the new plan.',
+    empty: 'No eligible plans available. Contact support for existing, legacy or complex subscriptions.',
+    principal: 'Original service principal', credit: 'Remaining value credit', due: 'Difference before fees', refresh: 'Refresh quote',
+    timing: 'Place the order within two minutes. Pause use of the old plan until payment completes. Changes may require a new quote. Do not pay twice.',
+    unavailable: 'This quote is unavailable. Refresh it or contact support for exhausted monthly quota, prepaid renewals or unclear payments.',
+    pending: 'Check your outstanding subscription orders before continuing. Do not pay twice.', qr: 'Use QR checkout on a computer to keep your plan selection.',
+    processing: 'Payment received. Your balance or subscription is being processed. Do not pay again.', review: 'Payment received but the order has not completed. Contact support and do not pay again.',
+  },
   renewal: {
     missingPlan: 'Deleted or unavailable plan #{id}',
     missingWarning: 'This policy references missing plans. Check existing subscription entitlements before explicitly deselecting these IDs and saving.',

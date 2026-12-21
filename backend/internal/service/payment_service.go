@@ -40,10 +40,11 @@ const (
 const (
 	// defaultMaxPendingOrders and defaultOrderTimeoutMin are defined in
 	// payment_config_service.go alongside other payment configuration defaults.
-	defaultPageSize    = 20
-	maxPageSize        = 100
-	topUsersLimit      = 10
-	amountToleranceCNY = 0.01
+	defaultPageSize = 20
+	maxPageSize     = 100
+	topUsersLimit   = 10
+	// Fork-local: a full cent is a different payment or partial refund.
+	amountToleranceCNY = 0.005
 
 	orderIDPrefix = "sub2_"
 )
@@ -70,6 +71,8 @@ func generateRandomString(n int) string {
 }
 
 type CreateOrderRequest struct {
+	Separate        bool
+	Upgrade         *SubscriptionUpgradeQuote
 	UserID          int64
 	Amount          float64
 	PaymentType     string

@@ -137,7 +137,9 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		})
 		return fmt.Errorf("invalid paid amount from provider: %v", paid)
 	}
-	if math.Abs(paid-o.PayAmount) > paymentAmountToleranceForCurrency(PaymentOrderCurrency(o)) {
+	// Compare in fractions of a minor unit, not a full cent: a 0.01 short
+	// payment must never be accepted as a floating-point rounding error.
+	if math.Abs(paid-o.PayAmount) >= paymentAmountToleranceForCurrency(PaymentOrderCurrency(o)) {
 		s.writeAuditLog(ctx, o.ID, "PAYMENT_AMOUNT_MISMATCH", pk, map[string]any{"expected": o.PayAmount, "paid": paid, "tradeNo": tradeNo})
 		return fmt.Errorf("amount mismatch: expected %s, got %s", strconv.FormatFloat(o.PayAmount, 'f', -1, 64), strconv.FormatFloat(paid, 'f', -1, 64))
 	}
@@ -194,7 +196,10 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 	// cashier open after our local expiry, so late payments are normal.
 	c, err := s.entClient.PaymentOrder.Update().Where(
 		paymentorder.IDEQ(o.ID),
-		paymentorder.StatusIn(OrderStatusPending, OrderStatusCancelled, OrderStatusExpired),
+		// Fork-local: a timed-out provider creation may still settle. Persist
+		// the verified trade and payment before attempting fulfillment.
+		paymentorder.Or(paymentorder.StatusIn(OrderStatusPending, OrderStatusCancelled, OrderStatusExpired),
+			paymentorder.And(paymentorder.StatusEQ(OrderStatusFailed), paymentorder.PaidAtIsNil())),
 	).SetStatus(paidStatus).SetPayAmount(paid).SetPaymentTradeNo(tradeNo).SetPaidAt(now).ClearFailedAt().ClearFailedReason().Save(ctx)
 	if err != nil {
 		return fmt.Errorf("update to PAID: %w", err)
@@ -202,7 +207,7 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 	if c == 0 {
 		return s.alreadyProcessed(ctx, o)
 	}
-	if previousStatus == OrderStatusCancelled || previousStatus == OrderStatusExpired {
+	if previousStatus == OrderStatusCancelled || previousStatus == OrderStatusExpired || previousStatus == OrderStatusFailed {
 		slog.Info("order recovered from webhook payment success",
 			"orderID", o.ID,
 			"previousStatus", previousStatus,
@@ -628,6 +633,13 @@ func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, 
 
 	txCtx := dbent.NewTxContext(ctx, tx)
 	txClient := tx.Client()
+	if err := lockUpgradeUser(txCtx, txClient, o.UserID); err != nil {
+		return err
+	}
+	upgrade, err := readUpgrade(o)
+	if err != nil {
+		return err
+	}
 	alreadyAssigned, err := hasPaymentSubscriptionAssignmentAudit(txCtx, txClient, o.ID)
 	if err != nil {
 		return fmt.Errorf("check subscription assignment audit: %w", err)
@@ -637,6 +649,16 @@ func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, 
 	if !alreadyAssigned {
 		if err := s.lockRenewalSource(txCtx, txClient, o); err != nil {
 			return err
+		}
+		if o.ProviderSnapshot[separateKey] == true {
+			if err := ensureSeparateGroup(txCtx, txClient, o.UserID, groupID); err != nil {
+				return err
+			}
+		}
+		if upgrade != nil {
+			if err := consumeUpgrade(txCtx, txClient, o, upgrade); err != nil {
+				return err
+			}
 		}
 		orderNote := paymentSubscriptionOrderNote(o.ID)
 		existing, lookupErr := s.subscriptionSvc.userSubRepo.GetByUserIDAndGroupID(txCtx, o.UserID, groupID)
@@ -688,6 +710,11 @@ func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, 
 		return fmt.Errorf("commit subscription fulfillment tx: %w", err)
 	}
 	s.invalidateRenewalKeys(ctx, o.UserID)
+	if upgrade != nil {
+		if err := s.subscriptionSvc.invalidateSubscriptionCaches(o.UserID, upgrade.SourceGroupID); err != nil {
+			return err
+		}
+	}
 	// Assignment cache invalidation is deferred while this transaction is open,
 	// then performed synchronously against the committed subscription.
 	if err := s.subscriptionSvc.invalidateSubscriptionCaches(o.UserID, groupID); err != nil {
