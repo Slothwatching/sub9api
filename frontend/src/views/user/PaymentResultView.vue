@@ -183,8 +183,12 @@ const isPending = computed(() => {
 })
 
 const scheduledActivation = computed(() => order.value && 'scheduled_activation_at' in order.value ? order.value.scheduled_activation_at : undefined)
+const awaitingFulfillment = computed(() => !scheduledActivation.value && ['PAID', 'RECHARGING'].includes(order.value?.status ?? ''))
 const statusTitle = computed(() => {
   if (order.value?.status === 'SCHEDULED' || (order.value?.status === 'PAID' && scheduledActivation.value)) return t('renewal.scheduled')
+  // Payment confirmation is not proof that the subscription was assigned.
+  if (order.value?.status === 'FAILED' && ('paid_at' in order.value ? order.value.paid_at : 'paid' in order.value && order.value.paid)) return t('planChange.review')
+  if (order.value?.status === 'PAID' || order.value?.status === 'RECHARGING') return t('planChange.processing')
   if (isSuccess.value) {
     return t('payment.result.success')
   }
@@ -350,7 +354,7 @@ function clearRecoverySnapshotForTerminalStatus(status: string | null | undefine
 
 function scheduleStatusRefresh(refreshOrder: (() => Promise<ResolvedOrder | null>) | null): void {
   clearStatusRefreshTimer()
-  if (!refreshOrder || !isPending.value || refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS) {
+  if (!refreshOrder || (!isPending.value && !awaitingFulfillment.value) || refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS) {
     return
   }
 
@@ -362,7 +366,7 @@ function scheduleStatusRefresh(refreshOrder: (() => Promise<ResolvedOrder | null
       clearRecoverySnapshotForTerminalStatus(refreshedOrder.status)
     }
 
-    if (isPendingStatus(order.value?.status)) {
+    if (isPending.value || awaitingFulfillment.value) {
       scheduleStatusRefresh(refreshOrder)
     }
   }, STATUS_REFRESH_INTERVAL_MS)
@@ -460,7 +464,8 @@ onMounted(async () => {
     return null
   }
 
-  if (isPendingStatus(order.value?.status)) {
+  if (isPending.value || awaitingFulfillment.value) {
+    if (awaitingFulfillment.value) clearRecoverySnapshot()
     scheduleStatusRefresh(refreshOrder)
   } else if (order.value) {
     clearRecoverySnapshotForTerminalStatus(order.value.status)

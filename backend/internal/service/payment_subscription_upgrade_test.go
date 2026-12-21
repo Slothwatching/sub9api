@@ -1,0 +1,81 @@
+//go:build unit
+
+package service
+
+import (
+	"context"
+	"math"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/payment"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/stretchr/testify/require"
+)
+
+func TestSubscriptionUpgradeCredit(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		principal   int64
+		remaining   time.Duration
+		used, limit float64
+		want        int64
+	}{
+		{"monthly bounds", 12000, 27 * 24 * time.Hour, 30, 100, 8400},
+		{"time bounds", 12000, 15 * 24 * time.Hour, 10, 100, 6000},
+		{"truncate fractional cent", 10001, upgradePeriod, 1, 3, 6667},
+		{"do not round up", 12000, upgradePeriod - time.Nanosecond, 0, 100, 11999},
+		{"decimal usage", 12000, upgradePeriod, 0.7, 1, 3600},
+		{"no principal", 0, upgradePeriod, 0, 100, 0},
+		{"exhausted", 12000, upgradePeriod, 100, 100, 0},
+		{"invalid usage", 12000, upgradePeriod, -1, 100, 0},
+		{"missing limit", 12000, upgradePeriod, 0, 0, 0},
+		{"nonfinite", 12000, upgradePeriod, 0, math.Inf(1), 0},
+		{"expired", 12000, 0, 0, 100, 0},
+		{"prepaid renewal", 12000, upgradePeriod + time.Hour, 0, 100, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, upgradeCredit(tc.principal, tc.remaining, tc.used, tc.limit))
+		})
+	}
+}
+
+func TestPaymentPartialRefundOneCentBelowFull(t *testing.T) {
+	require.Equal(t, 148.91, calculateGatewayRefundAmount(146, 148.92, 145.99, "CNY"))
+	require.Equal(t, 148.92, calculateGatewayRefundAmount(146, 148.92, 146, "CNY"))
+}
+
+func TestPaymentRefundMissingReferenceLeavesOrderAndFundsAlone(t *testing.T) {
+	ctx := context.Background()
+	c := newPaymentConfigServiceTestClient(t)
+	o := createCompletedRefundableOrderForTest(t, ctx, c, "no-refund-reference")
+	o = c.PaymentOrder.UpdateOneID(o.ID).SetPaymentTradeNo("").SaveX(ctx)
+	s := &PaymentService{entClient: c}
+	_, _, err := s.PrepareRefund(ctx, o.ID, 0, "missing", true, true)
+	require.Equal(t, "REFUND_TRADE_REQUIRED", infraerrors.Reason(err))
+	_, err = s.ExecuteRefund(ctx, &RefundPlan{OrderID: o.ID, Order: o, DeductionType: payment.DeductionTypeBalance, BalanceToDeduct: 100})
+	require.Equal(t, "REFUND_TRADE_REQUIRED", infraerrors.Reason(err))
+	require.Equal(t, OrderStatusCompleted, c.PaymentOrder.GetX(ctx, o.ID).Status)
+	require.Zero(t, countRefundAuditsForTest(t, ctx, c, o.ID, "REFUND_SUCCESS"))
+}
+
+func TestSubscriptionUpgradeRefundCannotRaceAssignment(t *testing.T) {
+	ctx := context.Background()
+	c := newPaymentConfigServiceTestClient(t)
+	o := createCompletedRefundableOrderForTest(t, ctx, c, "upgrade-review-refund")
+	q := SubscriptionUpgradeQuote{SourceOrderID: 42, SubscriptionID: 1, SourceGroupID: 2, SourceExpiry: 101, QuotedAt: 100, TargetGroupID: 3, PlanID: 4, Price: 15000, Principal: 8000, Credit: 5000, Due: 10000}
+	o = c.PaymentOrder.UpdateOneID(o.ID).SetOrderType(payment.OrderTypeSubscription).SetSubscriptionDays(30).SetSubscriptionGroupID(3).SetPlanID(4).SetStatus(OrderStatusFailed).SetProviderSnapshot(map[string]any{upgradeKey: q}).SaveX(ctx)
+	s := &PaymentService{entClient: c}
+	plan, early, err := s.PrepareRefund(ctx, o.ID, 0, "failed", false, true)
+	require.NoError(t, err)
+	require.Nil(t, early)
+	require.Equal(t, payment.DeductionTypeNone, plan.DeductionType)
+	c.PaymentAuditLog.Create().SetOrderID(strconv.FormatInt(o.ID, 10)).SetAction("SUBSCRIPTION_ASSIGNED").SetOperator("system").SetDetail("{}").SaveX(ctx)
+	_, err = s.ExecuteRefund(ctx, plan)
+	require.Equal(t, "CONFLICT", infraerrors.Reason(err))
+	require.Equal(t, OrderStatusFailed, c.PaymentOrder.GetX(ctx, o.ID).Status)
+	o.ProviderSnapshot[upgradeKey] = nil
+	_, err = readUpgrade(o)
+	require.Error(t, err)
+}

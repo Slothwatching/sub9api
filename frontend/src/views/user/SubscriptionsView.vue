@@ -84,6 +84,16 @@
 
           <!-- Usage Progress -->
           <div class="space-y-4 p-4">
+            <!-- Fork-local: distinguish switching tiers from buying another group. -->
+            <div v-if="subscription.status === 'active' && (weeklyQuotaExhausted(subscription) || canChangePlan(subscription))"
+              :class="weeklyQuotaExhausted(subscription) ? 'rounded-lg bg-amber-50 p-3 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200' : 'text-gray-600 dark:text-dark-300'">
+              <p v-if="weeklyQuotaExhausted(subscription)" role="status" class="mb-2 text-sm font-medium">{{ t('planChange.weekly') }}</p>
+              <div v-if="canChangePlan(subscription)" class="flex flex-wrap gap-2">
+                <button v-if="hasHigherPlan(subscription)" class="btn btn-primary text-xs" @click="router.push({ path: '/purchase', query: { tab: 'subscription', upgrade: String(subscription.id) } })">{{ t('planChange.upgrade') }}</button>
+                <button class="btn btn-secondary text-xs" @click="router.push({ path: '/purchase', query: { tab: 'subscription', separate: '1' } })">{{ t('planChange.separate') }}</button>
+              </div>
+              <p v-if="weeklyQuotaExhausted(subscription) && canChangePlan(subscription)" class="mt-2 text-xs">{{ t('planChange.short') }}</p>
+            </div>
             <!-- Expiration Info -->
             <div v-if="subscription.expires_at" class="flex items-center justify-between text-sm">
               <span class="text-gray-500 dark:text-dark-400">{{
@@ -252,10 +262,11 @@
 <script setup lang="ts">
 import SubscriptionRenewalNotice from '@/components/payment/SubscriptionRenewalNotice.vue'
 import { paymentAPI } from '@/api/payment'
-import type { SubscriptionRenewalInfo } from '@/types/payment'
+import { weeklyQuotaExhausted } from '@/utils/subscriptionQuota'
+import type { SubscriptionPlan, SubscriptionRenewalInfo } from '@/types/payment'
 
 import BillingExplanation from "@/components/user/BillingExplanation.vue"
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
@@ -396,9 +407,24 @@ function formatResetTime(windowStart: string | null, windowHours: number): strin
 }
 
 const renewalInfo = ref<SubscriptionRenewalInfo>()
+const offered = ref<SubscriptionPlan[]>([])
+const unownedPlans = computed(() => offered.value.filter(plan => !subscriptions.value.some(sub =>
+  sub.status === 'active' && sub.group_id === plan.group_id && (!sub.expires_at || Date.parse(sub.expires_at) > Date.now())
+)))
+function hasHigherPlan(sub: UserSubscription) {
+  return unownedPlans.value.some(plan => (plan.monthly_limit_usd ?? 0) > (sub.group?.monthly_limit_usd ?? 0) &&
+    (!plan.group_platform || plan.group_platform === sub.group?.platform))
+}
+function canChangePlan(sub: UserSubscription) {
+  return unownedPlans.value.length > 0 && !renewalInfo.value?.activation_at && !renewalInfo.value?.scheduled?.length &&
+    !renewalInfo.value?.legacy_group_ids?.includes(sub.group_id) && (!sub.expires_at || Date.parse(sub.expires_at) > Date.now())
+}
 onMounted(() => {
   if (appStore.cachedPublicSettings?.payment_enabled) {
-    paymentAPI.getCheckoutInfo().then(res => { renewalInfo.value = res.data.subscription_renewal }).catch(() => {})
+    paymentAPI.getCheckoutInfo().then(({ data }) => {
+      renewalInfo.value = data.subscription_renewal
+      offered.value = data.subscription_renewal_error ? [] : data.plans ?? []
+    }).catch(() => {})
   }
   loadSubscriptions()
 })

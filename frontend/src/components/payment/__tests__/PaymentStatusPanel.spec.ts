@@ -73,7 +73,22 @@ describe('PaymentStatusPanel', () => {
     vi.useRealTimers()
   })
 
-  it('treats RECHARGING as a successful terminal state', async () => {
+  // Fork-local: payment and entitlement fulfillment are distinct.
+  it('does not call a paid fulfillment failure an expired QR code', async () => {
+    pollOrderStatus.mockResolvedValue({ ...orderFactory('FAILED'), paid_at: '2026-01-02T00:00:00Z' })
+    const wrapper = mount(PaymentStatusPanel, {
+      props: { orderId: 42, qrCode: 'fixture', expiresAt: '2099-01-01T12:30:00Z', paymentType: 'alipay', orderType: 'subscription' },
+      global: { stubs: { Icon: true } },
+    })
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+    expect(wrapper.text()).toContain('planChange.review')
+    expect(wrapper.emitted('success')).toBeUndefined()
+    expect(wrapper.emitted('settled')).toEqual([['review']])
+    wrapper.unmount()
+  })
+
+  it('ends payment on RECHARGING without claiming fulfillment', async () => {
     pollOrderStatus.mockResolvedValue(orderFactory('RECHARGING'))
 
     const wrapper = mount(PaymentStatusPanel, {
@@ -96,7 +111,7 @@ describe('PaymentStatusPanel', () => {
     await flushPromises()
 
     expect(pollOrderStatus).toHaveBeenCalledWith(42)
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('planChange.processing')
     expect(wrapper.emitted('success')).toHaveLength(1)
   })
 

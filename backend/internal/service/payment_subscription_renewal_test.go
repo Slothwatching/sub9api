@@ -80,10 +80,11 @@ func TestScheduledRenewalFullRefundDoesNotDeductExistingEntitlements(t *testing.
 	ctx := context.Background()
 	client := newPaymentConfigServiceTestClient(t)
 	order := createCompletedRefundableOrderForTest(t, ctx, client, "scheduled-renewal-refund")
-	// A paid order without a provider trade reference is the existing local-only
-	// refund fixture; no real gateway, account or money is involved.
-	order = client.PaymentOrder.UpdateOneID(order.ID).SetStatus(OrderStatusScheduled).SetOrderType(payment.OrderTypeSubscription).SetSubscriptionGroupID(7).SetSubscriptionDays(30).SetPaymentTradeNo("").SetProviderSnapshot(renewalSnapshot(time.Now().Add(time.Hour), 1)).SaveX(ctx)
-	svc := &PaymentService{entClient: client}
+	// Fork-local: only an explicit provider success may complete the refund.
+	provider := &successRefundProviderTestDouble{}
+	defer replacePaymentProviderFactoryForTest(t, provider)()
+	order = client.PaymentOrder.UpdateOneID(order.ID).SetStatus(OrderStatusScheduled).SetOrderType(payment.OrderTypeSubscription).SetSubscriptionGroupID(7).SetSubscriptionDays(30).SetProviderSnapshot(renewalSnapshot(time.Now().Add(time.Hour), 1)).SaveX(ctx)
+	svc := &PaymentService{entClient: client, loadBalancer: &captureLoadBalancer{}}
 	_, _, err := svc.PrepareRefund(ctx, order.ID, 50, "partial", false, true)
 	require.Equal(t, "INVALID_AMOUNT", infraerrors.Reason(err))
 	plan, early, err := svc.PrepareRefund(ctx, order.ID, 0, "cancel scheduled term", false, true)
@@ -94,6 +95,7 @@ func TestScheduledRenewalFullRefundDoesNotDeductExistingEntitlements(t *testing.
 	result, err := svc.ExecuteRefund(ctx, plan)
 	require.NoError(t, err)
 	require.True(t, result.Success)
+	require.Equal(t, 1, provider.refundCalls)
 	require.Equal(t, OrderStatusRefunded, client.PaymentOrder.GetX(ctx, order.ID).Status)
 	count, err := svc.ActivateDueSubscriptionRenewals(ctx)
 	require.NoError(t, err)

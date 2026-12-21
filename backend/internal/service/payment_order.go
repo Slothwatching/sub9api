@@ -69,12 +69,31 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 			return nil, err
 		}
 	}
+	// Fork-local: never use a client-supplied discount or silently switch a
+	// discounted checkout to the original price on another payment path.
+	if req.Separate && (plan == nil || req.Upgrade != nil) {
+		return nil, upgradeUnavailable()
+	}
+	if req.Upgrade != nil && (plan == nil || methodCurrency != payment.DefaultPaymentCurrency) {
+		return nil, upgradeUnavailable()
+	}
 	orderAmount := req.Amount
 	limitAmount := req.Amount
 	bonusAmount := 0.0
 	if plan != nil {
 		orderAmount = plan.Price
-		limitAmount = plan.Price
+		if q := req.Upgrade; q != nil {
+			if q.PlanID != plan.ID || plan.GroupID != q.TargetGroupID || q.FeeRate != feeRate ||
+				!s.paymentResume().verifySignature(q.signingPayload(req.UserID), q.Signature) {
+				return nil, upgradeUnavailable()
+			}
+			preview := *q
+			preview.Signature = ""
+			req.Upgrade = &preview
+			orderAmount = decimal.NewFromInt(preview.Due).Shift(-2).InexactFloat64()
+		}
+		limitAmount = orderAmount
+		req.Amount = orderAmount
 	} else if req.OrderType == payment.OrderTypeBalance {
 		// 阈值按支付金额命中。赠金模式：到账 = 基数 + 赠送；折扣模式：到账 = 基数，实付基数按折扣减少。
 		quote := quoteRechargeBonus(cfg, req.Amount, methodCurrency)
@@ -98,6 +117,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		selectedCurrency = paymentProviderConfigCurrency(sel.ProviderKey, sel.Config)
 	}
 	if selectedCurrency != methodCurrency {
+		if req.Upgrade != nil {
+			return nil, upgradeUnavailable()
+		}
 		payAmountStr, payAmount, err = calculateCreateOrderPayAmountForOrderType(limitAmount, feeRate, selectedCurrency, req.OrderType, cfg.SubscriptionUSDToCNYRate)
 		if err != nil {
 			return nil, err
@@ -111,6 +133,10 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		return nil, err
 	}
 	if oauthResp != nil {
+		// The legacy OAuth resume token carries no upgrade context.
+		if req.Upgrade != nil || req.Separate {
+			return nil, infraerrors.BadRequest("UPGRADE_USE_QR", "Use desktop QR checkout for upgrades")
+		}
 		return oauthResp, nil
 	}
 	order, err := s.createOrderInTx(ctx, req, user, plan, cfg, orderAmount, limitAmount, feeRate, payAmount, bonusAmount, sel)
@@ -119,7 +145,8 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	}
 	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
 	if err != nil {
-		_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).
+		// A concurrent verified callback may already have fulfilled this order.
+		_, _ = s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(order.ID), paymentorder.StatusEQ(OrderStatusPending), paymentorder.PaidAtIsNil()).
 			SetStatus(OrderStatusFailed).
 			Save(ctx)
 		return nil, err
@@ -173,6 +200,11 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if plan != nil {
+		if err := lockUpgradeUser(ctx, tx.Client(), req.UserID); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.checkPendingLimit(ctx, tx, req.UserID, cfg.MaxPendingOrders); err != nil {
 		return nil, err
 	}
@@ -190,6 +222,10 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	}
 	providerSnapshot := buildPaymentOrderProviderSnapshot(sel, req)
 	providerSnapshot, err = s.attachSubscriptionRenewal(ctx, tx, req, cfg, providerSnapshot)
+	if err != nil {
+		return nil, err
+	}
+	providerSnapshot, err = attachUpgrade(ctx, tx.Client(), req, plan, cfg, providerSnapshot)
 	if err != nil {
 		return nil, err
 	}
@@ -481,7 +517,9 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 		return nil, classifyCreatePaymentError(req, sel.ProviderKey, err)
 	}
 	sanitizeCreatePaymentResponseDetails(pr)
-	_, err = s.entClient.PaymentOrder.UpdateOneID(order.ID).
+	// A slow provider response must not overwrite the settled trade ID or
+	// advance an active fulfillment lease's updated_at version.
+	_, err = s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(order.ID), paymentorder.StatusEQ(OrderStatusPending), paymentorder.PaidAtIsNil()).
 		SetNillablePaymentTradeNo(psNilIfEmpty(pr.TradeNo)).
 		SetNillablePayURL(psNilIfEmpty(pr.PayURL)).
 		SetNillableQrCode(psNilIfEmpty(pr.QRCode)).

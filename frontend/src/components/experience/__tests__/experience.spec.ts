@@ -159,7 +159,7 @@ it('retains the existing simple-mode usage destination and hides purchase discov
   wrapper.unmount()
 })
 
-// Local manual-upgrade policy must stay discoverable without implying automatic migration.
+// Fork-local: online upgrades move keys; separate purchases do not.
 it.each(['zh', 'en'])('opens linked upgrade rules and searches their final clauses in %s', async locale => {
   route.query.topic = 'upgrade'
   const wrapper = mount(HelpView, options(locale)); await flushPromises()
@@ -177,9 +177,9 @@ it.each(['zh', 'en'])('opens linked upgrade rules and searches their final claus
   expect(wrapper.findAll('details').map(card => card.attributes('id'))).toEqual(['refund'])
   wrapper.unmount()
 })
-it.each(['zh', 'en'])('distinguishes manual upgrade key switching from normal deferred migration in %s', async locale => {
+it.each(['zh', 'en'])('distinguishes online upgrade key migration from normal deferred migration in %s', async locale => {
   const wrapper = mount(BillingPolicyNotice, { props: { context: 'subscription' }, ...options(locale) })
-  expect(wrapper.find('section').text()).toContain(locale === 'zh' ? '未切换的密钥不会自动使用新套餐额度' : 'keys are not switched automatically')
+  expect(wrapper.find('section').text()).toContain(locale === 'zh' ? '原分组密钥自动迁移' : 'its keys move automatically')
   expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to').query?.topic)).toEqual(['refund', 'recharge', 'upgrade'])
   for (const context of ['recharge', 'orders'] as const) {
     await wrapper.setProps({ context })

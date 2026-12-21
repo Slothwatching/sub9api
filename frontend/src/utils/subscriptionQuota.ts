@@ -1,5 +1,13 @@
 import type { UserSubscription } from '@/types'
 
+// Fork-local: a stale rolling window must not send a user to checkout.
+export function weeklyQuotaExhausted(sub: UserSubscription, now = Date.now()): boolean {
+  const limit = sub.group?.weekly_limit_usd ?? 0
+  if (sub.status !== 'active' || limit <= 0 || !(sub.weekly_usage_usd >= limit)) return false
+  if (sub.expires_at && Date.parse(sub.expires_at) <= now) return false
+  return !sub.weekly_window_start || Date.parse(sub.weekly_window_start) + 168 * 3600000 > now
+}
+
 const ONE_DAY_MS = 24 * 60 * 60 * 1000
 
 export type ExpirationDateRelation = 'expired' | 'today' | 'tomorrow' | 'later'
