@@ -395,11 +395,10 @@ func TestOllamaProbeCallback_StaleLongDoesNotOverrideNewShort(t *testing.T) {
 	require.Equal(t, 1, scheduler.count())
 
 	// An admin / newer policy re-arms the account to a fresh SHORT cooldown.
-	// Fork-local: adjacent time.Now calls can share a clock tick on Windows.
-	// Explicitly create a different generation while keeping the cooldown short.
-	previousReset := repo.currentReset(acct.ID)
-	require.NotNil(t, previousReset)
-	newShort := previousReset.Add(time.Millisecond)
+	// Two consecutive clock reads can be equal, so derive a distinct CAS value.
+	previous := repo.currentReset(acct.ID)
+	require.NotNil(t, previous)
+	newShort := previous.Add(time.Second)
 	repo.mutate(acct.ID, func(a *Account) { a.RateLimitResetAt = ollama429TimePtr(newShort) })
 
 	// The old async result reports a long 7d reset; it must not override.
