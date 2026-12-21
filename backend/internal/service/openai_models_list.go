@@ -361,7 +361,10 @@ func (s *OpenAIGatewayService) FetchPinnedOpenAIModelsList(ctx context.Context, 
 	}
 	// Sub9API filters the public directory independently of the request allowlist.
 	if group.ModelListingEnabled() {
-		models = selectModelCatalogEntries(byID, group.ModelListingAllowlist().FilterForListing(modelIDs))
+		modelIDs = group.ModelListingAllowlist().FilterForListing(modelIDs)
+	}
+	if filter := s.channelService.modelListingFilter(ctx, group.ID); filter != nil || group.ModelListingEnabled() {
+		models = selectModelCatalogEntries(byID, filter.FilterIDs(modelIDs))
 	}
 	body, err := json.Marshal(struct {
 		Object string            `json:"object"`
