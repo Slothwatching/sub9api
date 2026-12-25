@@ -32,9 +32,9 @@ jobs:
   shell:
     needs: changes
     if: needs.changes.outputs.full == 'true'
-    # Keep macOS/BSD and Bash 3.2 coverage without the congested ARM runner pool.
-    # Apple container is mocked by the lifecycle fixture; no ARM binary is run.
-    runs-on: macos-15-intel
+    # Sub9API D171: switched from macos-15-intel to macos-15 after consecutive hosted
+    # runner acquisition timeouts on macos-15-intel. Keeps macOS/BSD and Bash 3.2 coverage.
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
