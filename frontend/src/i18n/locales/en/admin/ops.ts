@@ -165,6 +165,24 @@ export default {
         startTime: 'Start Time',
         endTime: 'End Time'
       },
+      openai5hQuotaSummary: {
+        title: 'OpenAI 5h Remaining Quota',
+        subtitle: 'Real-time 5-hour window headroom aggregated from schedulable OpenAI account snapshots (no upstream requests)',
+        remainingWindows: 'Remaining 5h Windows',
+        windowsUnit: 'full windows',
+        schedulableAccounts: 'Schedulable Accounts',
+        collectedBreakdown: '{collected} collected / {uncollected} uncollected',
+        avgRemainingPercent: 'Avg 5h Remaining',
+        nearestResetAt: 'Nearest 5h Reset',
+        resetSoon: 'Resetting soon',
+        resetInMinutes: 'Resets in ~{minutes}m',
+        resetInHoursMinutes: 'Resets in ~{hours}h {minutes}m',
+        uncollectedBadge: '{count} uncollected',
+        uncollectedHint: '{count} schedulable account(s) have no 5h quota snapshot yet; excluded from average denominator rather than counted as 0%.',
+        nonOpenAIPlatformHint: 'Current platform filter is not OpenAI. This card only summarizes 5h quota headroom for schedulable OpenAI accounts.',
+        collectedAt: 'Updated: {time}',
+        failedToLoad: 'Failed to load 5h remaining quota summary'
+      },
       openaiTokenStats: {
         title: 'Token Request Stats',
         viewModeTopN: 'TopN',
@@ -526,7 +544,11 @@ export default {
           accountErrorCount: 'Error Accounts (excluding temporarily unschedulable)',
           accountErrorRatio: 'Error Account Ratio (%)',
           accountTempUnscheduledCount: 'Temporarily Unschedulable Accounts',
-          overloadAccountCount: 'Overloaded Accounts'
+          overloadAccountCount: 'Overloaded Accounts',
+          openai5hRemainingWindows: 'OpenAI 5h Remaining Windows'
+        },
+        units: {
+          windows: ' windows'
         },
         metricDescriptions: {
           successRate: 'Percentage of successful requests in the window (0-100).',
@@ -544,7 +566,8 @@ export default {
           accountErrorCount: 'Number of error accounts within the window (excluding temporarily unschedulable).',
           accountErrorRatio: 'Error account ratio within the window (0-100).',
           accountTempUnscheduledCount: 'Number of accounts currently temporarily unschedulable (e.g. proxy/credential failure auto-eviction).',
-          overloadAccountCount: 'Number of overloaded accounts within the window.'
+          overloadAccountCount: 'Number of overloaded accounts within the window.',
+          openai5hRemainingWindows: 'Sum of 5-hour remaining quota ratios across schedulable OpenAI accounts (in equivalent 5h full windows; optional group_id filter).'
         },
         hints: {
           recommended: 'Recommended: operator {operator}, threshold {threshold}{unit}',
@@ -764,6 +787,8 @@ export default {
         displayAlertEventsHint: 'Show or hide the recent alert events card on the ops dashboard. Enabled by default.',
         displayOpenAITokenStats: 'Display token request stats',
         displayOpenAITokenStatsHint: 'Show token request stats by model across all platforms, with platform and group filters. Hidden by default.',
+        displayOpenAI5hQuotaSummary: 'Display OpenAI 5h quota summary',
+        displayOpenAI5hQuotaSummaryHint: 'Show real-time remaining 5-hour full windows, average remaining percentage, and nearest reset time for schedulable OpenAI accounts on the ops dashboard. Hidden by default.',
         autoRefreshCountdown: 'Auto refresh: {seconds}s',
         validation: {
           title: 'Please fix the following issues',

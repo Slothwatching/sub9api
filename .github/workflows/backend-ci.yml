@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      apple_container: ${{ steps.scope.outputs.apple_container }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -32,22 +33,34 @@ jobs:
   shell:
     needs: changes
     if: needs.changes.outputs.full == 'true'
-    # Keep macOS/BSD and Bash 3.2 coverage without the congested ARM runner pool.
-    # Apple container is mocked by the lifecycle fixture; no ARM binary is run.
-    runs-on: macos-15-intel
+    # Sub9API D171: run Linux/Docker/Caddy/Python deployment script checks on ubuntu-latest
+    # so macOS runner pool outages cannot block unrelated application releases.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - name: Check deployment scripts
         run: |
-          /bin/bash -c '[[ ${BASH_VERSINFO[0]} == 3 && ${BASH_VERSINFO[1]} == 2 ]]'
-          /bin/bash -n deploy/apple-container.sh
-          /bin/bash deploy/tests/apple-container-test.sh
+          bash -n deploy/apple-container.sh
           /bin/sh deploy/tests/docker-compose-security-test.sh
           /bin/sh deploy/tests/docker-compose-gateway-env-test.sh
           /bin/sh deploy/tests/docker-runtime-resources-test.sh
           /bin/sh deploy/test-caddyfile-cache.sh
           python3 -m unittest discover -s deploy/tests -p 'test_*.py'
+
+  shell-macos:
+    needs: changes
+    if: needs.changes.outputs.apple_container == 'true'
+    # Sub9API D171: run macOS/BSD & Bash 3.2 coverage only when Apple Container scripts/tests change.
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check Apple Container macOS scripts
+        run: |
+          /bin/bash -c '[[ ${BASH_VERSINFO[0]} == 3 && ${BASH_VERSINFO[1]} == 2 ]]'
+          /bin/bash -n deploy/apple-container.sh
+          /bin/bash deploy/tests/apple-container-test.sh
 
   test:
     needs: changes
@@ -202,7 +215,7 @@ jobs:
 
   release-ready:
     if: always()
-    needs: [changes, shell, test, frontend, golangci-lint, release-helpers, security, image]
+    needs: [changes, shell, shell-macos, test, frontend, golangci-lint, release-helpers, security, image]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6

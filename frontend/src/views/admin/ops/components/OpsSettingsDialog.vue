@@ -56,6 +56,9 @@ async function loadAllSettings() {
     if (advancedSettings.value && !advancedSettings.value.openai_account_quota_auto_pause) {
       advancedSettings.value.openai_account_quota_auto_pause = { default_threshold_5h: 0, default_threshold_7d: 0 }
     }
+    if (advancedSettings.value) {
+      advancedSettings.value.display_openai_5h_quota_summary = Boolean(advancedSettings.value.display_openai_5h_quota_summary)
+    }
     // 如果后端返回了阈值，使用后端的值；否则保持默认值
     if (thresholds && Object.keys(thresholds).length > 0) {
         metricThresholds.value = {
@@ -636,6 +639,17 @@ async function saveAllSettings() {
                 </p>
               </div>
               <Toggle v-model="advancedSettings.display_openai_token_stats" />
+            </div>
+
+            <!-- Sub9API D171: toggle OpenAI 5h remaining quota summary card -->
+            <div class="flex items-center justify-between">
+              <div>
+                <label class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.ops.settings.displayOpenAI5hQuotaSummary') }}</label>
+                <p class="mt-1 text-xs text-gray-500">
+                  {{ t('admin.ops.settings.displayOpenAI5hQuotaSummaryHint') }}
+                </p>
+              </div>
+              <Toggle v-model="advancedSettings.display_openai_5h_quota_summary" />
             </div>
           </div>
         </div>

@@ -278,6 +278,8 @@ func registerOpsRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		ops.GET("/dashboard/error-trend", h.Admin.Ops.GetDashboardErrorTrend)
 		ops.GET("/dashboard/error-distribution", h.Admin.Ops.GetDashboardErrorDistribution)
 		ops.GET("/dashboard/openai-token-stats", h.Admin.Ops.GetDashboardOpenAITokenStats)
+		// Sub9API D171: real-time OpenAI 5h remaining quota summary card.
+		ops.GET("/dashboard/openai-5h-quota-summary", h.Admin.Ops.GetDashboardOpenAI5hQuotaSummary)
 	}
 }
 

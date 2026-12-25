@@ -107,9 +107,11 @@ type OpsAdvancedSettings struct {
 	IgnoreInvalidApiKeyErrors       bool `json:"ignore_invalid_api_key_errors"`
 	IgnoreInsufficientBalanceErrors bool `json:"ignore_insufficient_balance_errors"`
 	DisplayOpenAITokenStats         bool `json:"display_openai_token_stats"`
-	DisplayAlertEvents              bool `json:"display_alert_events"`
-	AutoRefreshEnabled              bool `json:"auto_refresh_enabled"`
-	AutoRefreshIntervalSec          int  `json:"auto_refresh_interval_seconds"`
+	// Sub9API D171: controls visibility of the OpenAI 5h remaining quota summary card on OpsDashboard.
+	DisplayOpenAI5hQuotaSummary bool `json:"display_openai_5h_quota_summary"`
+	DisplayAlertEvents          bool `json:"display_alert_events"`
+	AutoRefreshEnabled          bool `json:"auto_refresh_enabled"`
+	AutoRefreshIntervalSec      int  `json:"auto_refresh_interval_seconds"`
 }
 
 type OpsOpenAIAccountQuotaAutoPauseSettings struct {
