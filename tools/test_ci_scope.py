@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from ci_scope import FULL_JOBS, changed_paths, documentation_only, gate_errors, main
+from ci_scope import FULL_JOBS, changed_paths, documentation_only, gate_errors, main, touches_apple_container
 
 
 class ScopeTests(unittest.TestCase):
@@ -87,8 +87,27 @@ class ScopeTests(unittest.TestCase):
                              patch("ci_scope.changed_paths", return_value=paths) as diff:
                             main()
                             diff.assert_called_once_with(expected_base, head)
-                    self.assertEqual(output.read_text().strip(), "full=" + expected)
+                    self.assertEqual(output.read_text().strip(), f"full={expected}\napple_container=false")
                     output.unlink()
+
+    def test_apple_container_scope_and_gate(self):
+        self.assertFalse(touches_apple_container(["backend/app.go", "deploy/Caddyfile"]))
+        self.assertTrue(touches_apple_container(["deploy/apple-container.sh"]))
+        self.assertTrue(touches_apple_container(["deploy/tests/apple-container-test.sh"]))
+        self.assertTrue(touches_apple_container(["deploy/tests/fixtures/bin/container"]))
+
+        needs = {name: {"result": "success"} for name in FULL_JOBS}
+        needs["changes"] = {"result": "success", "outputs": {"full": "true", "apple_container": "false"}}
+        needs["shell-macos"] = {"result": "skipped"}
+        self.assertEqual(gate_errors(needs), [])
+        needs["shell-macos"] = {"result": "failure"}
+        self.assertIn("shell-macos", gate_errors(needs))
+
+        needs["changes"]["outputs"]["apple_container"] = "true"
+        needs["shell-macos"] = {"result": "skipped"}
+        self.assertIn("shell-macos", gate_errors(needs))
+        needs["shell-macos"] = {"result": "success"}
+        self.assertEqual(gate_errors(needs), [])
 
 
 if __name__ == "__main__":

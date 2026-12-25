@@ -26,6 +26,16 @@ def documentation_only(paths):
     return bool(paths) and all(safe(path) for path in paths)
 
 
+def touches_apple_container(paths):
+    """Return True when macOS Apple Container scripts or fixtures changed (Sub9API D171)."""
+    return any(
+        path == "deploy/apple-container.sh"
+        or path.startswith("deploy/tests/apple-container")
+        or path.startswith("deploy/tests/fixtures/")
+        for path in paths
+    )
+
+
 def changed_paths(base, head):
     # Disable rename detection: both deleted and added paths must be classified.
     for revision in (base, head):
@@ -43,7 +53,15 @@ def gate_errors(needs):
     if changes.get("result") != "success" or mode not in {"true", "false"}:
         return ["change classification failed or missing"]
     expected = "success" if mode == "true" else "skipped"
-    return [name for name in sorted(FULL_JOBS) if needs.get(name, {}).get("result") != expected]
+    errors = [name for name in sorted(FULL_JOBS) if needs.get(name, {}).get("result") != expected]
+    apple_mode = changes.get("outputs", {}).get("apple_container")
+    if apple_mode is not None:
+        if apple_mode not in {"true", "false"}:
+            return ["apple_container classification invalid"]
+        expected_macos = "success" if apple_mode == "true" else "skipped"
+        if needs.get("shell-macos", {}).get("result") != expected_macos:
+            errors.append("shell-macos")
+    return errors
 
 
 def main():
@@ -60,10 +78,12 @@ def main():
 
     paths = []
     full = True
+    apple_container = False
     try:
         if args.base and args.head:
             paths = changed_paths(args.base, args.head)
             full = not documentation_only(paths)
+            apple_container = touches_apple_container(paths)
         elif os.environ.get("GITHUB_EVENT_NAME") in {"pull_request", "push"}:
             event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
             if "pull_request" in event:
@@ -77,14 +97,17 @@ def main():
                 base, head = event["before"], event["after"]
             paths = changed_paths(base, head)
             full = not documentation_only(paths)
+            apple_container = touches_apple_container(paths)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f"Cannot establish documentation-only scope; running full CI ({type(error).__name__}).")
 
     value = str(full).lower()
-    print(f"full={value}; changed_paths={len(paths)}")
+    apple_value = str(apple_container).lower()
+    print(f"full={value}; apple_container={apple_value}; changed_paths={len(paths)}")
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as stream:
             stream.write(f"full={value}\n")
+            stream.write(f"apple_container={apple_value}\n")
 
 
 if __name__ == "__main__":
