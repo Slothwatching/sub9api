@@ -20,6 +20,10 @@ func TestGetOpsAdvancedSettings_DefaultSnapshotHidesOpenAITokenStats(t *testing.
 	if cfg.DisplayOpenAITokenStats {
 		t.Fatalf("DisplayOpenAITokenStats = true, want false by default")
 	}
+	// Sub9API D171: verify 5h quota summary display switch defaults to false.
+	if cfg.DisplayOpenAI5hQuotaSummary {
+		t.Fatalf("DisplayOpenAI5hQuotaSummary = true, want false by default")
+	}
 	if !cfg.DisplayAlertEvents {
 		t.Fatalf("DisplayAlertEvents = false, want true by default")
 	}
@@ -52,6 +56,7 @@ func TestUpdateOpsAdvancedSettings_PersistsOpenAITokenStatsVisibility(t *testing
 
 	cfg := defaultOpsAdvancedSettings()
 	cfg.DisplayOpenAITokenStats = true
+	cfg.DisplayOpenAI5hQuotaSummary = true
 	cfg.DisplayAlertEvents = false
 
 	updated, err := svc.UpdateOpsAdvancedSettings(context.Background(), cfg)
@@ -60,6 +65,9 @@ func TestUpdateOpsAdvancedSettings_PersistsOpenAITokenStatsVisibility(t *testing
 	}
 	if !updated.DisplayOpenAITokenStats {
 		t.Fatalf("DisplayOpenAITokenStats = false, want true")
+	}
+	if !updated.DisplayOpenAI5hQuotaSummary {
+		t.Fatalf("DisplayOpenAI5hQuotaSummary = false, want true")
 	}
 	if updated.DisplayAlertEvents {
 		t.Fatalf("DisplayAlertEvents = true, want false")
@@ -72,6 +80,9 @@ func TestUpdateOpsAdvancedSettings_PersistsOpenAITokenStatsVisibility(t *testing
 	}
 	if !reloaded.DisplayOpenAITokenStats {
 		t.Fatalf("reloaded DisplayOpenAITokenStats = false, want true")
+	}
+	if !reloaded.DisplayOpenAI5hQuotaSummary {
+		t.Fatalf("reloaded DisplayOpenAI5hQuotaSummary = false, want true")
 	}
 	if reloaded.DisplayAlertEvents {
 		t.Fatalf("reloaded DisplayAlertEvents = true, want false")
@@ -115,6 +126,9 @@ func TestGetOpsAdvancedSettings_BackfillsNewDisplayFlagsFromDefaults(t *testing.
 	}
 	if cfg.DisplayOpenAITokenStats {
 		t.Fatalf("DisplayOpenAITokenStats = true, want false default backfill")
+	}
+	if cfg.DisplayOpenAI5hQuotaSummary {
+		t.Fatalf("DisplayOpenAI5hQuotaSummary = true, want false default backfill")
 	}
 	if !cfg.DisplayAlertEvents {
 		t.Fatalf("DisplayAlertEvents = false, want true default backfill")

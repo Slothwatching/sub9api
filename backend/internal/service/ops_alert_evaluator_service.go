@@ -563,6 +563,20 @@ func (s *OpsAlertEvaluatorService) computeRuleMetric(
 		return float64(countAccountsByCondition(availability.Accounts, func(acc *AccountAvailability) bool {
 			return acc.IsOverloaded
 		})), true
+	// Sub9API D171: remaining 5h quota windows across schedulable OpenAI accounts (optional group_id filter).
+	case "openai_5h_remaining_windows":
+		if s == nil || s.opsService == nil {
+			return 0, false
+		}
+		summary, err := s.opsService.GetOpenAI5hQuotaSummary(ctx, platform, groupID)
+		if err != nil || summary == nil {
+			return 0, false
+		}
+		// Avoid false alerts when schedulable accounts exist but none have 5h quota snapshots yet.
+		if summary.SchedulableAccounts > 0 && summary.CollectedAccounts == 0 {
+			return 0, false
+		}
+		return summary.Remaining5hWindows, true
 	case "proxy_expired_count":
 		if s == nil || s.proxyRepo == nil {
 			return 0, false

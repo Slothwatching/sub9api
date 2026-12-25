@@ -161,6 +161,24 @@ export default {
         '30d': '近30天',
         custom: '自定义'
       },
+      openai5hQuotaSummary: {
+        title: 'OpenAI 5 小时剩余余量',
+        subtitle: '基于当前可调度 OpenAI 账号的 5 小时窗口快照实时汇总（不触发上游接口请求）',
+        remainingWindows: '等效 5h 剩余满窗数',
+        windowsUnit: '个满窗',
+        schedulableAccounts: '可调度账号数',
+        collectedBreakdown: '已采集 {collected} / 未采集 {uncollected}',
+        avgRemainingPercent: '平均 5h 剩余百分比',
+        nearestResetAt: '最近 5h 重置时间',
+        resetSoon: '即将重置',
+        resetInMinutes: '约 {minutes} 分钟后回血',
+        resetInHoursMinutes: '约 {hours} 小时 {minutes} 分钟后回血',
+        uncollectedBadge: '{count} 个账号未采集',
+        uncollectedHint: '当前有 {count} 个可调度账号缺少 5h 配额快照，未计入平均值分母，也未按 0% 静默折算。',
+        nonOpenAIPlatformHint: '当前平台筛选非 OpenAI，此卡片仅统计 OpenAI 可调度账号的 5 小时窗口余量。',
+        collectedAt: '快照时间：{time}',
+        failedToLoad: '加载 5 小时剩余余量汇总失败'
+      },
       openaiTokenStats: {
         title: 'Token 请求统计',
         viewModeTopN: 'TopN',
@@ -526,7 +544,11 @@ export default {
           accountErrorCount: '错误账号数（不含临时不可调度）',
           accountErrorRatio: '错误账号比例 (%)',
           accountTempUnscheduledCount: '临时不可调度账号数',
-          overloadAccountCount: '过载账号数'
+          overloadAccountCount: '过载账号数',
+          openai5hRemainingWindows: 'OpenAI 5h 剩余满窗数'
+        },
+        units: {
+          windows: ' 个满窗'
         },
         metricDescriptions: {
           successRate: '统计窗口内成功请求占比（0~100）。',
@@ -544,7 +566,8 @@ export default {
           accountErrorCount: '统计窗口内产生错误的账号数量（不含临时不可调度）。',
           accountErrorRatio: '统计窗口内错误账号占比（0~100）。',
           accountTempUnscheduledCount: '当前处于临时不可调度状态的账号数量（如代理/凭据故障被自动摘除）。',
-          overloadAccountCount: '统计窗口内过载账号数量。'
+          overloadAccountCount: '统计窗口内过载账号数量。',
+          openai5hRemainingWindows: '当前可调度 OpenAI 账号的 5 小时窗口剩余比例之和（单位：等效 5h 满窗数，支持按 group_id 过滤或全量汇总）。'
         },
         hints: {
           recommended: '推荐：运算符 {operator}，阈值 {threshold}{unit}',
@@ -765,6 +788,8 @@ export default {
         displayAlertEventsHint: '控制运维监控仪表盘中告警事件卡片是否显示，默认开启。',
         displayOpenAITokenStats: '展示 Token 请求统计',
         displayOpenAITokenStatsHint: '按模型统计所有平台的 Token 请求，支持平台和分组筛选，默认关闭。',
+        displayOpenAI5hQuotaSummary: '展示 OpenAI 5 小时剩余余量',
+        displayOpenAI5hQuotaSummaryHint: '在运维监控页展示当前可调度 OpenAI 账号的 5h 等效剩余满窗数、平均余量与最近重置时间，默认关闭。',
         autoRefreshCountdown: '自动刷新：{seconds}s',
         validation: {
           title: '请先修正以下问题',

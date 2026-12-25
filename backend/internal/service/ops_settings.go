@@ -380,9 +380,11 @@ func defaultOpsAdvancedSettings() *OpsAdvancedSettings {
 		IgnoreInvalidApiKeyErrors:       true,  // Legacy compatibility field; admission rejects are always excluded.
 		IgnoreInsufficientBalanceErrors: false, // 默认不忽略，余额不足可能需要关注
 		DisplayOpenAITokenStats:         false,
-		DisplayAlertEvents:              true,
-		AutoRefreshEnabled:              false,
-		AutoRefreshIntervalSec:          30,
+		// Sub9API D171: hidden by default, matching DisplayOpenAITokenStats.
+		DisplayOpenAI5hQuotaSummary: false,
+		DisplayAlertEvents:          true,
+		AutoRefreshEnabled:          false,
+		AutoRefreshIntervalSec:      30,
 	}
 }
 

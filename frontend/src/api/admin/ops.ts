@@ -699,6 +699,8 @@ export type MetricType =
   | 'account_error_ratio'
   | 'account_temp_unscheduled_count'
   | 'overload_account_count'
+  // Sub9API D171: OpenAI 5h remaining quota windows metric.
+  | 'openai_5h_remaining_windows'
 export type Operator = '>' | '>=' | '<' | '<=' | '==' | '!='
 
 export interface AlertRule {
@@ -806,6 +808,8 @@ export interface OpsAdvancedSettings {
   ignore_invalid_api_key_errors: boolean
   ignore_insufficient_balance_errors: boolean
   display_openai_token_stats: boolean
+  // Sub9API D171: show/hide OpenAI 5h remaining quota summary card on OpsDashboard.
+  display_openai_5h_quota_summary: boolean
   display_alert_events: boolean
   auto_refresh_enabled: boolean
   auto_refresh_interval_seconds: number
@@ -1092,6 +1096,33 @@ export async function getOpenAITokenStats(
   return data
 }
 
+// Sub9API D171: real-time OpenAI 5h remaining quota summary across schedulable accounts.
+export interface OpsOpenAI5hQuotaSummaryParams {
+  platform?: string
+  group_id?: number | null
+}
+
+export interface OpsOpenAI5hQuotaSummaryResponse {
+  remaining_5h_windows: number
+  schedulable_accounts: number
+  collected_accounts: number
+  uncollected_accounts: number
+  avg_5h_remaining_percent: number
+  nearest_5h_reset_at?: string | null
+  collected_at: string
+}
+
+export async function getOpenAI5hQuotaSummary(
+  params: OpsOpenAI5hQuotaSummaryParams = {},
+  options: OpsRequestOptions = {}
+): Promise<OpsOpenAI5hQuotaSummaryResponse> {
+  const { data } = await apiClient.get<OpsOpenAI5hQuotaSummaryResponse>('/admin/ops/dashboard/openai-5h-quota-summary', {
+    params,
+    signal: options.signal
+  })
+  return data
+}
+
 export type OpsErrorListView = 'errors' | 'excluded' | 'all'
 
 export type OpsErrorListQueryParams = {
@@ -1326,6 +1357,7 @@ export const opsAPI = {
   getErrorTrend,
   getErrorDistribution,
   getOpenAITokenStats,
+  getOpenAI5hQuotaSummary,
   getConcurrencyStats,
   getUserConcurrencyStats,
   getAccountAvailabilityStats,

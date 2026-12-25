@@ -52,6 +52,8 @@ type OpsService struct {
 
 	// getAccountAvailability is a unit-test hook for overriding account availability lookup.
 	getAccountAvailability func(ctx context.Context, platformFilter string, groupIDFilter *int64) (*OpsAccountAvailability, error)
+	// Sub9API D171: unit-test hook for overriding OpenAI 5h quota summary lookup.
+	getOpenAI5hQuotaSummary func(ctx context.Context, platformFilter string, groupIDFilter *int64) (*OpsOpenAI5hQuotaSummary, error)
 
 	concurrencyService          *ConcurrencyService
 	gatewayService              *GatewayService

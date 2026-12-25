@@ -31,6 +31,8 @@ var validOpsAlertMetricTypes = []string{
 	"account_error_ratio",
 	"account_temp_unscheduled_count",
 	"overload_account_count",
+	// Sub9API D171: OpenAI 5h remaining quota windows metric.
+	"openai_5h_remaining_windows",
 	"proxy_expired_count",
 	"proxy_expiring_soon_count",
 }

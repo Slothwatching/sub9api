@@ -240,6 +240,16 @@ const metricDefinitions = computed(() => {
       description: t('admin.ops.alertRules.metricDescriptions.overloadAccountCount'),
       recommendedOperator: '>',
       recommendedThreshold: 0
+    },
+    // Sub9API D171: OpenAI 5h remaining quota windows metric (supports optional group_id filter).
+    {
+      type: 'openai_5h_remaining_windows',
+      group: 'account',
+      label: t('admin.ops.alertRules.metrics.openai5hRemainingWindows'),
+      description: t('admin.ops.alertRules.metricDescriptions.openai5hRemainingWindows'),
+      recommendedOperator: '<',
+      recommendedThreshold: 6,
+      unit: t('admin.ops.alertRules.units.windows')
     }
   ] satisfies MetricDefinition[]
 })
@@ -573,7 +583,7 @@ function cancelDelete() {
 
           <div>
             <label class="input-label">{{ t('admin.ops.alertRules.form.threshold') }}</label>
-            <input v-model.number="draft!.threshold" class="input" type="number" />
+            <input v-model.number="draft!.threshold" class="input" type="number" step="any" />
           </div>
 
           <div>
