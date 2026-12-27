@@ -14,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/paymentauditlog"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -680,6 +681,17 @@ func TestValidateProviderNotificationMetadataRejectsStripeCurrencyMismatch(t *te
 
 func paymentAmountToleranceForCurrency(currency string) float64 {
 	return paymentAmountToleranceDecimalForCurrency(currency).InexactFloat64()
+}
+
+// Fork-local (D168/D172): payment_refund.go enforces strict amt > o.Amount, so keep this
+// upstream helper scoped to tests to avoid an unused production function.
+func paymentAmountExceedsByMoreThanTolerance(amount, limit float64, currency string) bool {
+	if math.IsNaN(amount) || math.IsInf(amount, 0) || math.IsNaN(limit) || math.IsInf(limit, 0) {
+		return true
+	}
+	return decimal.NewFromFloat(amount).
+		Sub(decimal.NewFromFloat(limit)).
+		GreaterThan(paymentAmountToleranceDecimalForCurrency(currency))
 }
 
 func TestPaymentAmountToleranceForThreeDecimalCurrency(t *testing.T) {

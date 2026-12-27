@@ -165,15 +165,6 @@ func paymentAmountDiffExceedsTolerance(actual, expected float64, currency string
 		GreaterThan(paymentAmountToleranceDecimalForCurrency(currency))
 }
 
-func paymentAmountExceedsByMoreThanTolerance(amount, limit float64, currency string) bool {
-	if math.IsNaN(amount) || math.IsInf(amount, 0) || math.IsNaN(limit) || math.IsInf(limit, 0) {
-		return true
-	}
-	return decimal.NewFromFloat(amount).
-		Sub(decimal.NewFromFloat(limit)).
-		GreaterThan(paymentAmountToleranceDecimalForCurrency(currency))
-}
-
 func isValidProviderAmount(amount float64) bool {
 	return amount > 0 && !math.IsNaN(amount) && !math.IsInf(amount, 0)
 }
