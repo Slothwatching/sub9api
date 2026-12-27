@@ -36,6 +36,7 @@ type SystemSettings struct {
 	PasswordResetEnabled                bool                     `json:"password_reset_enabled"`
 	EmailCodeLoginEnabled               bool                     `json:"email_code_login_enabled"`
 	FrontendURL                         string                   `json:"frontend_url"`
+	FrontendURLAllowlist                []string                 `json:"frontend_url_allowlist"`
 	InvitationCodeEnabled               bool                     `json:"invitation_code_enabled"`
 	TotpEnabled                         bool                     `json:"totp_enabled"`                   // TOTP 双因素认证
 	TotpEncryptionKeyConfigured         bool                     `json:"totp_encryption_key_configured"` // TOTP 加密密钥是否已配置
