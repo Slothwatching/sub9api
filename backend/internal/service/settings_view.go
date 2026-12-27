@@ -20,6 +20,7 @@ type SystemSettings struct {
 	PasswordResetEnabled                bool
 	EmailCodeLoginEnabled               bool
 	FrontendURL                         string
+	FrontendURLAllowlist                []string
 	InvitationCodeEnabled               bool
 	TotpEnabled                         bool // TOTP 双因素认证
 	PasskeyEnabled                      bool // Passkey 登录

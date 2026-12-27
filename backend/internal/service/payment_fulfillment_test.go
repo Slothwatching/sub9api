@@ -14,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/paymentauditlog"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -678,12 +679,60 @@ func TestValidateProviderNotificationMetadataRejectsStripeCurrencyMismatch(t *te
 	assert.ErrorContains(t, err, "stripe currency mismatch")
 }
 
+func paymentAmountToleranceForCurrency(currency string) float64 {
+	return paymentAmountToleranceDecimalForCurrency(currency).InexactFloat64()
+}
+
+// Fork-local (D168/D172): payment_refund.go enforces strict amt > o.Amount, so keep this
+// upstream helper scoped to tests to avoid an unused production function.
+func paymentAmountExceedsByMoreThanTolerance(amount, limit float64, currency string) bool {
+	if math.IsNaN(amount) || math.IsInf(amount, 0) || math.IsNaN(limit) || math.IsInf(limit, 0) {
+		return true
+	}
+	return decimal.NewFromFloat(amount).
+		Sub(decimal.NewFromFloat(limit)).
+		GreaterThan(paymentAmountToleranceDecimalForCurrency(currency))
+}
+
 func TestPaymentAmountToleranceForThreeDecimalCurrency(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, amountToleranceCNY, paymentAmountToleranceForCurrency("CNY"))
 	assert.Equal(t, amountToleranceCNY, paymentAmountToleranceForCurrency("JPY"))
 	assert.InDelta(t, 0.0005, paymentAmountToleranceForCurrency("KWD"), 1e-12)
+}
+
+func TestPaymentAmountDiffExceedsTolerance_IEEE754OneCentBoundaries(t *testing.T) {
+	t.Parallel()
+
+	// Fork-local (D168): amountToleranceCNY is 0.005 so a full 1-cent offset is strictly
+	// rejected while exact half-cent decimal boundaries pass without IEEE-754 drift.
+	for _, tc := range []struct {
+		name     string
+		actual   float64
+		expected float64
+		currency string
+		exceeds  bool
+	}{
+		{name: "exact match", actual: 20.00, expected: 20.00, currency: "CNY", exceeds: false},
+		{name: "20.005 vs 20.00 exact half-cent upper boundary", actual: 20.005, expected: 20.00, currency: "CNY", exceeds: false},
+		{name: "19.995 vs 20.00 exact half-cent lower boundary", actual: 19.995, expected: 20.00, currency: "CNY", exceeds: false},
+		{name: "100.005 vs 100.00 exact half-cent upper boundary", actual: 100.005, expected: 100.00, currency: "USD", exceeds: false},
+		{name: "20.01 vs 20.00 rejected by D168 1-cent guard", actual: 20.01, expected: 20.00, currency: "CNY", exceeds: true},
+		{name: "19.99 vs 20.00 rejected by D168 1-cent guard", actual: 19.99, expected: 20.00, currency: "CNY", exceeds: true},
+		{name: "20.02 vs 20.00 exceeds tolerance", actual: 20.02, expected: 20.00, currency: "CNY", exceeds: true},
+		{name: "19.98 vs 20.00 exceeds tolerance", actual: 19.98, expected: 20.00, currency: "CNY", exceeds: true},
+		{name: "KWD 0.0005 exact boundary", actual: 10.0005, expected: 10.000, currency: "KWD", exceeds: false},
+		{name: "KWD 0.001 exceeds 3-decimal tolerance", actual: 10.001, expected: 10.000, currency: "KWD", exceeds: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.exceeds, paymentAmountDiffExceedsTolerance(tc.actual, tc.expected, tc.currency))
+		})
+	}
+
+	assert.False(t, paymentAmountExceedsByMoreThanTolerance(20.005, 20.00, "CNY"))
+	assert.True(t, paymentAmountExceedsByMoreThanTolerance(20.01, 20.00, "CNY"))
+	assert.Equal(t, 20.40, calculateGatewayRefundAmount(20.00, 20.40, 20.005, "CNY"))
 }
 
 func TestRetryFulfillmentRejectsFreshRechargingLease(t *testing.T) {
