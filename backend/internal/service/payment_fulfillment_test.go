@@ -693,8 +693,8 @@ func TestPaymentAmountToleranceForThreeDecimalCurrency(t *testing.T) {
 func TestPaymentAmountDiffExceedsTolerance_IEEE754OneCentBoundaries(t *testing.T) {
 	t.Parallel()
 
-	// 20.01 - 20.00 in IEEE-754 float64 is 0.010000000000001563 (> 0.01),
-	// which previously rejected exact 1-cent floating fee offsets (#9521).
+	// Fork-local (D168): amountToleranceCNY is 0.005 so a full 1-cent offset is strictly
+	// rejected while exact half-cent decimal boundaries pass without IEEE-754 drift.
 	for _, tc := range []struct {
 		name     string
 		actual   float64
@@ -703,11 +703,13 @@ func TestPaymentAmountDiffExceedsTolerance_IEEE754OneCentBoundaries(t *testing.T
 		exceeds  bool
 	}{
 		{name: "exact match", actual: 20.00, expected: 20.00, currency: "CNY", exceeds: false},
-		{name: "20.01 vs 20.00 exact 1-cent upper boundary", actual: 20.01, expected: 20.00, currency: "CNY", exceeds: false},
-		{name: "19.99 vs 20.00 exact 1-cent lower boundary", actual: 19.99, expected: 20.00, currency: "CNY", exceeds: false},
-		{name: "100.01 vs 100.00 exact 1-cent upper boundary", actual: 100.01, expected: 100.00, currency: "USD", exceeds: false},
-		{name: "20.02 vs 20.00 exceeds 1-cent tolerance", actual: 20.02, expected: 20.00, currency: "CNY", exceeds: true},
-		{name: "19.98 vs 20.00 exceeds 1-cent tolerance", actual: 19.98, expected: 20.00, currency: "CNY", exceeds: true},
+		{name: "20.005 vs 20.00 exact half-cent upper boundary", actual: 20.005, expected: 20.00, currency: "CNY", exceeds: false},
+		{name: "19.995 vs 20.00 exact half-cent lower boundary", actual: 19.995, expected: 20.00, currency: "CNY", exceeds: false},
+		{name: "100.005 vs 100.00 exact half-cent upper boundary", actual: 100.005, expected: 100.00, currency: "USD", exceeds: false},
+		{name: "20.01 vs 20.00 rejected by D168 1-cent guard", actual: 20.01, expected: 20.00, currency: "CNY", exceeds: true},
+		{name: "19.99 vs 20.00 rejected by D168 1-cent guard", actual: 19.99, expected: 20.00, currency: "CNY", exceeds: true},
+		{name: "20.02 vs 20.00 exceeds tolerance", actual: 20.02, expected: 20.00, currency: "CNY", exceeds: true},
+		{name: "19.98 vs 20.00 exceeds tolerance", actual: 19.98, expected: 20.00, currency: "CNY", exceeds: true},
 		{name: "KWD 0.0005 exact boundary", actual: 10.0005, expected: 10.000, currency: "KWD", exceeds: false},
 		{name: "KWD 0.001 exceeds 3-decimal tolerance", actual: 10.001, expected: 10.000, currency: "KWD", exceeds: true},
 	} {
@@ -716,9 +718,9 @@ func TestPaymentAmountDiffExceedsTolerance_IEEE754OneCentBoundaries(t *testing.T
 		})
 	}
 
-	assert.False(t, paymentAmountExceedsByMoreThanTolerance(20.01, 20.00, "CNY"))
-	assert.True(t, paymentAmountExceedsByMoreThanTolerance(20.02, 20.00, "CNY"))
-	assert.Equal(t, 20.40, calculateGatewayRefundAmount(20.00, 20.40, 20.01, "CNY"))
+	assert.False(t, paymentAmountExceedsByMoreThanTolerance(20.005, 20.00, "CNY"))
+	assert.True(t, paymentAmountExceedsByMoreThanTolerance(20.01, 20.00, "CNY"))
+	assert.Equal(t, 20.40, calculateGatewayRefundAmount(20.00, 20.40, 20.005, "CNY"))
 }
 
 func TestRetryFulfillmentRejectsFreshRechargingLease(t *testing.T) {

@@ -187,7 +187,6 @@ const isPending = computed(() => {
 })
 
 const scheduledActivation = computed(() => order.value && 'scheduled_activation_at' in order.value ? order.value.scheduled_activation_at : undefined)
-const awaitingFulfillment = computed(() => !scheduledActivation.value && ['PAID', 'RECHARGING'].includes(order.value?.status ?? ''))
 const statusTitle = computed(() => {
   if (order.value?.status === 'SCHEDULED' || (order.value?.status === 'PAID' && scheduledActivation.value)) return t('renewal.scheduled')
   // Payment confirmation is not proof that the subscription was assigned.

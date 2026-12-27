@@ -738,7 +738,7 @@ func TestReconcilePendingPaymentOrders_OneCentOffsetFulfillsAndMismatchDoesNotCo
 		Save(ctx)
 	require.NoError(t, err)
 
-	// Order 1: expected 20.00, upstream paid 20.01 (exact 1-cent float boundary #9521) -> fulfills.
+	// Fork-local (D168): test the exact 0.005 half-cent decimal boundary instead of 0.01 (a full cent is rejected by D168).
 	orderOK, err := client.PaymentOrder.Create().
 		SetUserID(user.ID).
 		SetUserEmail(user.Email).
@@ -800,7 +800,7 @@ func TestReconcilePendingPaymentOrders_OneCentOffsetFulfillsAndMismatchDoesNotCo
 		resp: &payment.QueryOrderResponse{
 			TradeNo: "wx-trade-2001",
 			Status:  payment.ProviderStatusPaid,
-			Amount:  20.01,
+			Amount:  20.005,
 		},
 	}
 	alipayProvider := &paymentOrderLifecycleQueryProvider{

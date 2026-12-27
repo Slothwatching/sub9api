@@ -267,13 +267,16 @@ describe('PaymentResultView', () => {
     }
     const wrapper = mount(PaymentResultView, { global: { stubs: { OrderStatusBadge: true } } })
     await flushPromises()
-    expect(wrapper.text()).toContain('payment.result.success')
+    // Fork-local (D168): PAID/RECHARGING show fulfillment-in-progress until COMPLETED.
+    expect(wrapper.text()).toContain('planChange.processing')
     await vi.advanceTimersByTimeAsync(2000)
     expect(resolveOrderPublicByResumeToken).toHaveBeenCalledTimes(2)
     expect(refreshUser).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(8000)
+    await flushPromises()
     expect(resolveOrderPublicByResumeToken).toHaveBeenCalledTimes(3)
     expect(refreshUser).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('payment.result.success')
     expect(fetchActiveSubscriptions).not.toHaveBeenCalled()
   })
 
