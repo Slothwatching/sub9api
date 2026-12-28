@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -28,8 +29,8 @@ class ScopeTests(unittest.TestCase):
             needs["changes"] = {"result": "success", "outputs": {"full": mode}}
             self.assertEqual(gate_errors(needs), [])
             for result in ("failure", "cancelled", "skipped" if mode == "true" else "success"):
-                needs["test"]["result"] = result
-                self.assertIn("test", gate_errors(needs))
+                needs["test-unit"]["result"] = result
+                self.assertIn("test-unit", gate_errors(needs))
         for changes in ({}, {"result": "failure"}, {"result": "success", "outputs": {"full": ""}}):
             self.assertTrue(gate_errors({"changes": changes}))
 
@@ -67,6 +68,7 @@ class ScopeTests(unittest.TestCase):
                     with patch("ci_scope.changed_paths", side_effect=ValueError("missing base")):
                         main()
                 self.assertIn("full=true", output.read_text())
+                self.assertIn("apple_container=true", output.read_text())
                 output.unlink()
 
     def test_pr_uses_whole_branch_and_push_uses_before_after(self):
@@ -108,6 +110,54 @@ class ScopeTests(unittest.TestCase):
         self.assertIn("shell-macos", gate_errors(needs))
         needs["shell-macos"] = {"result": "success"}
         self.assertEqual(gate_errors(needs), [])
+
+    def test_release_ready_needs_matches_ci_scope(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        workflow = (repo_root / ".github/workflows/backend-ci.yml").read_text(encoding="utf-8")
+        match = re.search(r"(?ms)^  release-ready:\n.*?^    needs:\s*\[([^\]]+)\]", workflow)
+        self.assertIsNotNone(match, "Could not find release-ready needs list in backend-ci.yml")
+        needs = {item.strip() for item in match.group(1).split(",") if item.strip()}
+        self.assertEqual(needs, FULL_JOBS | {"changes", "shell-macos"})
+
+    def test_service_unit_shards_are_exhaustive_and_disjoint(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        workflow = (repo_root / ".github/workflows/backend-ci.yml").read_text(encoding="utf-8")
+        patterns = [
+            re.compile(pat)
+            for pat in re.findall(r"run_pattern:\s*'([^']+)'", workflow)
+        ]
+        self.assertEqual(len(patterns), 4, f"Expected 4 non-empty service shard patterns, got {patterns}")
+
+        synthetic = [
+            "Test", "TestA", "TestC", "TestD", "TestH", "TestI", "TestO",
+            "TestP", "TestZ", "Test_underscore", "Test123", "Testlower",
+            "FuzzFoo", "ExampleBar",
+        ]
+        for name in synthetic:
+            hits = [p.pattern for p in patterns if p.search(name)]
+            self.assertEqual(len(hits), 1, f"Synthetic {name} matched {hits}")
+
+        svc_dir = repo_root / "backend/internal/service"
+        uncovered, overlapped = [], []
+        checked = 0
+        for path in sorted(svc_dir.glob("*_test.go")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            tag_match = re.search(r"^//go:build\s+(.+)$", text[:300], re.M)
+            if tag_match and tag_match.group(1).strip() == "!unit":
+                continue
+            for fn_match in re.finditer(r"^func\s+((?:Test|Example|Fuzz)\w*)\s*\(", text, re.M):
+                name = fn_match.group(1)
+                if name == "TestMain":
+                    continue
+                checked += 1
+                hits = [p.pattern for p in patterns if p.search(name)]
+                if not hits:
+                    uncovered.append((path.name, name))
+                elif len(hits) > 1:
+                    overlapped.append((path.name, name, hits))
+        self.assertGreater(checked, 0)
+        self.assertEqual(uncovered, [], f"Uncovered service tests: {uncovered[:10]}")
+        self.assertEqual(overlapped, [], f"Overlapped service tests: {overlapped[:10]}")
 
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ ARG NPM_CONFIG_REGISTRY=
 # it on the native host arch instead of under QEMU emulation for the target.
 FROM --platform=${BUILDPLATFORM} ${NODE_IMAGE} AS frontend-builder
 ARG NPM_CONFIG_REGISTRY
+ARG SKIP_FRONTEND_CHECKS=false
 
 WORKDIR /app/frontend
 
@@ -41,7 +42,7 @@ RUN --mount=type=cache,id=sub2api-pnpm-store,target=/root/.local/share/pnpm/stor
 # Copy only that subtree to keep the build dependency minimal.
 COPY frontend/ ./
 COPY docs/legal/ /app/docs/legal/
-RUN pnpm run build
+RUN if [ "${SKIP_FRONTEND_CHECKS}" = "true" ]; then pnpm exec vite build; else pnpm run build; fi
 
 # -----------------------------------------------------------------------------
 # Stage 2: Backend Builder

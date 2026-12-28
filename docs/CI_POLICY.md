@@ -17,8 +17,8 @@ must also update `tools/ci_scope.py` and its regression tests.
 PR classification uses the merge-base-to-head diff for the entire PR. Pushes use
 the event's before/after commits. Deletions and both sides of renames count. Missing
 history, an empty diff, an unknown path or manual execution select full CI.
-Classification failure cannot satisfy the merge gate. Full CI requires all seven
-existing jobs to succeed; documentation-only CI requires all seven to be skipped
+Classification failure cannot satisfy the merge gate. Full CI requires all full-CI
+jobs to succeed; documentation-only CI requires all of them to be skipped
 deliberately. Unexpected skips, failures and cancellations fail the gate.
 
 New pushes cancel outdated verification runs for the same PR. Main runs are not

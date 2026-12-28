@@ -8,7 +8,18 @@ import re
 import subprocess
 
 
-FULL_JOBS = {"shell", "test", "frontend", "golangci-lint", "release-helpers", "security", "image"}
+FULL_JOBS = {
+    "shell",
+    "test-unit",
+    "test-integration",
+    "compat-check",
+    "frontend-build",
+    "frontend-test",
+    "golangci-lint",
+    "release-helpers",
+    "security",
+    "image",
+}
 
 
 def documentation_only(paths):
@@ -78,7 +89,7 @@ def main():
 
     paths = []
     full = True
-    apple_container = False
+    apple_container = True
     try:
         if args.base and args.head:
             paths = changed_paths(args.base, args.head)

@@ -9,14 +9,29 @@ cleanup() {
   rm -rf "$scratch"
 }
 trap cleanup EXIT
-mkdir -p "$scratch/old" "$scratch/new"
-git archive "$baseline" backend | tar -x -C "$scratch/old"
+mkdir -p "$scratch/new"
+old_cache="${COMPAT_OLD_CHECK_CACHE:-}"
+if [[ -n "$old_cache" && -x "$old_cache" ]]; then
+  old_bin="$old_cache"
+else
+  mkdir -p "$scratch/old"
+  git archive "$baseline" backend | tar -x -C "$scratch/old"
+  mkdir -p "$scratch/old/backend/cmd/compatcheck"
+  cp "$root/deploy/compatcheck/main.go" "$scratch/old/backend/cmd/compatcheck/main.go"
+  (cd "$scratch/old/backend" && go build -trimpath -o "$scratch/old-check" ./cmd/compatcheck)
+  old_bin="$scratch/old-check"
+  if [[ -n "$old_cache" ]]; then
+    mkdir -p "$(dirname "$old_cache")"
+    cp "$scratch/old-check" "${old_cache}.tmp.$$"
+    chmod +x "${old_cache}.tmp.$$"
+    mv "${old_cache}.tmp.$$" "$old_cache"
+  fi
+fi
 git archive HEAD backend | tar -x -C "$scratch/new"
-for version in old new; do
-  mkdir -p "$scratch/$version/backend/cmd/compatcheck"
-  cp "$root/deploy/compatcheck/main.go" "$scratch/$version/backend/cmd/compatcheck/main.go"
-  (cd "$scratch/$version/backend" && go build -o "$scratch/$version-check" ./cmd/compatcheck)
-done
+mkdir -p "$scratch/new/backend/cmd/compatcheck"
+cp "$root/deploy/compatcheck/main.go" "$scratch/new/backend/cmd/compatcheck/main.go"
+(cd "$scratch/new/backend" && go build -trimpath -o "$scratch/new-check" ./cmd/compatcheck)
+new_bin="$scratch/new-check"
 container_id=$(docker run -d --rm -e POSTGRES_PASSWORD=compat-local-only -p 127.0.0.1::5432 postgres:18-alpine)
 ready=false
 for attempt in $(seq 1 60); do
@@ -33,7 +48,7 @@ if [[ "$ready" != true ]]; then
 fi
 port=$(docker port "$container_id" 5432/tcp | sed 's/.*://')
 export COMPAT_DATABASE_URL="postgres://postgres:compat-local-only@127.0.0.1:$port/postgres?sslmode=disable"
-"$scratch/old-check" baseline
-"$scratch/new-check" upgrade
-"$scratch/old-check" rollback
-"$scratch/new-check" reupgrade
+"$old_bin" baseline
+"$new_bin" upgrade
+"$old_bin" rollback
+"$new_bin" reupgrade
