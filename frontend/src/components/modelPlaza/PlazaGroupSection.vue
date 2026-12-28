@@ -66,7 +66,13 @@
         :peak-window="peakWindow"
         :peak-rate-multiplier="group.peak_rate_multiplier"
       />
-      <PlazaImagePricingTable v-if="imageModels.length" :models="imageModels" :rate="group.user_rate_multiplier ?? group.rate_multiplier" />
+      <PlazaImagePricingTable
+        v-if="imageModels.length"
+        :models="imageModels"
+        :rate="group.user_rate_multiplier ?? group.rate_multiplier"
+        :image-rate-independent="group.image_rate_independent"
+        :image-rate-multiplier="group.image_rate_multiplier"
+      />
       <p v-if="!group.models.length" class="px-5 py-4 text-center text-sm text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.detail.noModels') }}
       </p>

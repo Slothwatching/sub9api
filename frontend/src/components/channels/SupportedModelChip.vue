@@ -314,9 +314,12 @@ function updatePosition() {
   }
 }
 
+let isUnmounted = false
+
 function onEnter() {
   show.value = true
   nextTick(() => {
+    if (!show.value || isUnmounted) return
     updatePosition()
     window.addEventListener('scroll', updatePosition, true)
     window.addEventListener('resize', updatePosition)
@@ -330,6 +333,7 @@ function onLeave() {
 }
 
 onBeforeUnmount(() => {
+  isUnmounted = true
   window.removeEventListener('scroll', updatePosition, true)
   window.removeEventListener('resize', updatePosition)
 })

@@ -169,4 +169,23 @@ describe('图片模型独立展示', () => {
     expect(table.text()).toContain('$30.00')
     expect(table.text()).toContain('$8.00')
   })
+
+  it('独立图片倍率时仅图片输入输出使用 image_rate_multiplier，文字与缓存仍用通用倍率', () => {
+    const image: PlazaModel = {
+      ...ladderModel(0), name: 'gpt-image-2',
+      pricing: { ...ladderModel(0).pricing!, input_price: 5e-6, output_price: 10e-6, cache_read_price: 1.25e-6 },
+      image_token_tiers: [{ input: 8e-6, output: 30e-6, cache_read: 2e-6 }],
+      official_pricing: { ...ladderModel(0).official_pricing!, input_price: 5e-6, cache_read_price: 1.25e-6, image_token_tiers: [{ input: 8e-6, output: 30e-6, cache_read: 2e-6 }] }
+    }
+    const wrapper = mountSection(group({
+      models: [image],
+      rate_multiplier: 0.4,
+      image_rate_independent: true,
+      image_rate_multiplier: 1.5
+    }))
+    const table = wrapper.get('[data-image-pricing-table]')
+    expect(table.text()).toContain('modelPlaza.table.imagePaidRate: 1.5x')
+    const cells = table.findAll('tbody td').map((cell) => cell.text())
+    expect(cells).toEqual(['gpt-image-2', '$2.00', '$4.00', '$0.50', '$12.00', '$0.80', '$45.00'])
+  })
 })
