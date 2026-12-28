@@ -437,6 +437,7 @@ func (s *PaymentService) ExecuteRefund(ctx context.Context, p *RefundPlan) (*Ref
 						s.restoreStatus(ctx, p)
 						return nil, fmt.Errorf("revoke subscription: %w", revokeErr)
 					}
+					p.SubRevoked = true
 				} else {
 					// Other errors (DB failure, not found) — abort refund
 					s.restoreStatus(ctx, p)
@@ -804,9 +805,15 @@ func (s *PaymentService) returnHeldRefundDeduction(ctx context.Context, p *Refun
 			return fmt.Errorf("return held balance deduction: %w", err)
 		}
 	}
-	if p.DeductionType == payment.DeductionTypeSubscription && p.SubDaysToDeduct > 0 && p.SubscriptionID > 0 {
-		if _, err := s.subscriptionSvc.ExtendSubscription(ctx, p.SubscriptionID, p.SubDaysToDeduct); err != nil {
-			return fmt.Errorf("return held subscription deduction: %w", err)
+	if p.DeductionType == payment.DeductionTypeSubscription && p.SubscriptionID > 0 {
+		if p.SubRevoked {
+			if _, err := s.subscriptionSvc.RestoreSubscription(ctx, p.SubscriptionID); err != nil {
+				return fmt.Errorf("return held revoked subscription deduction: %w", err)
+			}
+		} else if p.SubDaysToDeduct > 0 {
+			if _, err := s.subscriptionSvc.ExtendSubscription(ctx, p.SubscriptionID, p.SubDaysToDeduct); err != nil {
+				return fmt.Errorf("return held subscription deduction: %w", err)
+			}
 		}
 	}
 	return nil
@@ -886,6 +893,7 @@ type refundPendingAuditDetail struct {
 	DeductionType        string  `json:"deductionType,omitempty"`
 	BalanceDeducted      float64 `json:"balanceDeducted"`
 	SubDaysDeducted      int     `json:"subDaysDeducted"`
+	SubRevoked           bool    `json:"subRevoked,omitempty"`
 	SubscriptionID       int64   `json:"subscriptionID,omitempty"`
 	// requestedAt 取自审计记录的创建时间，不参与序列化。
 	requestedAt time.Time
@@ -900,6 +908,7 @@ func (d refundPendingAuditDetail) applyTo(p *RefundPlan) {
 	}
 	p.BalanceToDeduct = d.BalanceDeducted
 	p.SubDaysToDeduct = d.SubDaysDeducted
+	p.SubRevoked = d.SubRevoked
 	p.SubscriptionID = d.SubscriptionID
 }
 
@@ -1011,6 +1020,7 @@ func pendingRefundAuditJSON(p *RefundPlan, resp *payment.RefundResponse) ([]byte
 		DeductionType:        p.DeductionType,
 		BalanceDeducted:      p.BalanceToDeduct,
 		SubDaysDeducted:      p.SubDaysToDeduct,
+		SubRevoked:           p.SubRevoked,
 		SubscriptionID:       p.SubscriptionID,
 	})
 }
@@ -1095,20 +1105,31 @@ func (s *PaymentService) RollbackRefund(ctx context.Context, p *RefundPlan, gErr
 		}
 		s.invalidateRefundBalanceCache(ctx, p.Order.UserID)
 	}
-	if p.DeductionType == payment.DeductionTypeSubscription && p.SubDaysToDeduct > 0 && p.SubscriptionID > 0 {
-		if _, err := s.subscriptionSvc.ExtendSubscription(ctx, p.SubscriptionID, p.SubDaysToDeduct); err != nil {
-			slog.Error("[CRITICAL] subscription rollback failed", "orderID", p.OrderID, "subID", p.SubscriptionID, "days", p.SubDaysToDeduct, "error", err)
-			s.writeRefundAuditLog(ctx, p.OrderID, "REFUND_ROLLBACK_FAILED", "admin", map[string]any{"gatewayError": psErrMsg(gErr), "rollbackError": psErrMsg(err), "subDaysDeducted": p.SubDaysToDeduct})
-			return false
+	if p.DeductionType == payment.DeductionTypeSubscription && p.SubscriptionID > 0 {
+		if p.SubRevoked {
+			if _, err := s.subscriptionSvc.RestoreSubscription(ctx, p.SubscriptionID); err != nil {
+				slog.Error("[CRITICAL] subscription rollback failed", "orderID", p.OrderID, "subID", p.SubscriptionID, "error", err)
+				s.writeRefundAuditLog(ctx, p.OrderID, "REFUND_ROLLBACK_FAILED", "admin", map[string]any{"gatewayError": psErrMsg(gErr), "rollbackError": psErrMsg(err), "subRevoked": true})
+				return false
+			}
+		} else if p.SubDaysToDeduct > 0 {
+			if _, err := s.subscriptionSvc.ExtendSubscription(ctx, p.SubscriptionID, p.SubDaysToDeduct); err != nil {
+				slog.Error("[CRITICAL] subscription rollback failed", "orderID", p.OrderID, "subID", p.SubscriptionID, "days", p.SubDaysToDeduct, "error", err)
+				s.writeRefundAuditLog(ctx, p.OrderID, "REFUND_ROLLBACK_FAILED", "admin", map[string]any{"gatewayError": psErrMsg(gErr), "rollbackError": psErrMsg(err), "subDaysDeducted": p.SubDaysToDeduct})
+				return false
+			}
 		}
 	}
 	return true
 }
 
 func (s *PaymentService) restoreStatus(ctx context.Context, p *RefundPlan) {
-	rs := OrderStatusCompleted
-	if p.Order.Status == OrderStatusRefundRequested {
-		rs = OrderStatusRefundRequested
+	rs := p.Order.Status
+	if rs == "" {
+		rs = OrderStatusCompleted
 	}
-	_, _ = s.entClient.PaymentOrder.UpdateOneID(p.OrderID).SetStatus(rs).Save(ctx)
+	_, _ = s.entClient.PaymentOrder.Update().
+		Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusEQ(OrderStatusRefunding)).
+		SetStatus(rs).
+		Save(ctx)
 }

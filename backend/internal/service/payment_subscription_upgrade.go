@@ -77,13 +77,21 @@ func upgradeUnavailable() error {
 	return infraerrors.Conflict("UPGRADE_UNAVAILABLE", "Subscription cannot be automatically upgraded. Please request a new quote or contact support.")
 }
 
+func isThirtyDaySubscriptionTerm(startsAt, expiresAt time.Time) bool {
+	return expiresAt.Sub(startsAt) == upgradePeriod || startsAt.AddDate(0, 0, 30).Equal(expiresAt)
+}
+
 func upgradeCredit(principal int64, remaining time.Duration, used, limit float64) int64 {
-	if principal <= 0 || remaining <= 0 || remaining > upgradePeriod || !(used >= 0 && used < limit) || math.IsInf(limit, 0) {
+	return upgradeCreditForTerm(principal, remaining, upgradePeriod, used, limit)
+}
+
+func upgradeCreditForTerm(principal int64, remaining, term time.Duration, used, limit float64) int64 {
+	if principal <= 0 || term <= 0 || remaining <= 0 || remaining > term || !(used >= 0 && used < limit) || math.IsInf(limit, 0) {
 		return 0
 	}
 	// Truncate only at the end. DivRound could round a fractional cent up.
 	amount := decimal.NewFromInt(principal)
-	byTime, _ := amount.Mul(decimal.NewFromInt(int64(remaining))).QuoRem(decimal.NewFromInt(int64(upgradePeriod)), 0)
+	byTime, _ := amount.Mul(decimal.NewFromInt(int64(remaining))).QuoRem(decimal.NewFromInt(int64(term)), 0)
 	quota := decimal.NewFromFloat(limit)
 	byQuota, _ := amount.Mul(quota.Sub(decimal.NewFromFloat(used))).QuoRem(quota, 0)
 	return decimal.Min(byTime, byQuota).IntPart()
@@ -152,7 +160,7 @@ func calculateUpgrade(ctx context.Context, c *dbent.Client, cfg *PaymentConfig, 
 		query.ForUpdate()
 	}
 	sub, err := query.Only(ctx)
-	if err != nil || sub.Status != SubscriptionStatusActive || sub.Notes == nil || sub.StartsAt.After(now) || !sub.ExpiresAt.After(now) || sub.ExpiresAt.Sub(sub.StartsAt) != upgradePeriod {
+	if err != nil || sub.Status != SubscriptionStatusActive || sub.Notes == nil || sub.StartsAt.After(now) || !sub.ExpiresAt.After(now) || !isThirtyDaySubscriptionTerm(sub.StartsAt, sub.ExpiresAt) {
 		return nil, upgradeUnavailable()
 	}
 	// Matching the purchase note alone is not sufficient: notes survive expired
@@ -208,7 +216,7 @@ func calculateUpgrade(ctx context.Context, c *dbent.Client, cfg *PaymentConfig, 
 		principal += previous.Credit
 	}
 	price := decimal.NewFromFloat(to.Price).Shift(2)
-	credit := upgradeCredit(principal, sub.ExpiresAt.Sub(time.UnixMilli(at)), sub.MonthlyUsageUsd, *oldGroup.MonthlyLimitUsd)
+	credit := upgradeCreditForTerm(principal, sub.ExpiresAt.Sub(time.UnixMilli(at)), sub.ExpiresAt.Sub(sub.StartsAt), sub.MonthlyUsageUsd, *oldGroup.MonthlyLimitUsd)
 	if credit <= 0 || !price.IsInteger() || price.IntPart() <= principal {
 		return nil, upgradeUnavailable()
 	}
@@ -327,7 +335,7 @@ func consumeUpgrade(ctx context.Context, c *dbent.Client, order *dbent.PaymentOr
 	if err != nil {
 		return err
 	}
-	if oldGroup.Platform != newGroup.Platform || oldGroup.MonthlyLimitUsd == nil || newGroup.MonthlyLimitUsd == nil || *newGroup.MonthlyLimitUsd <= *oldGroup.MonthlyLimitUsd || upgradeCredit(q.Principal, sub.ExpiresAt.Sub(time.UnixMilli(q.QuotedAt)), sub.MonthlyUsageUsd, *oldGroup.MonthlyLimitUsd) < q.Credit {
+	if oldGroup.Platform != newGroup.Platform || oldGroup.MonthlyLimitUsd == nil || newGroup.MonthlyLimitUsd == nil || *newGroup.MonthlyLimitUsd <= *oldGroup.MonthlyLimitUsd || upgradeCreditForTerm(q.Principal, sub.ExpiresAt.Sub(time.UnixMilli(q.QuotedAt)), sub.ExpiresAt.Sub(sub.StartsAt), sub.MonthlyUsageUsd, *oldGroup.MonthlyLimitUsd) < q.Credit {
 		return upgradeUnavailable()
 	}
 	target, err := c.UserSubscription.Query().Where(usersubscription.UserIDEQ(order.UserID), usersubscription.GroupIDEQ(q.TargetGroupID)).ForUpdate().Only(ctx)

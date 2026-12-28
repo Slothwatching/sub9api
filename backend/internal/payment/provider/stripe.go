@@ -3,7 +3,9 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 
@@ -220,9 +222,16 @@ func parseStripePaymentIntent(event *stripe.Event, status string, rawBody string
 func (s *Stripe) Refund(ctx context.Context, req payment.RefundRequest) (*payment.RefundResponse, error) {
 	s.ensureInit()
 
+	notCreated := func(err error) (*payment.RefundResponse, error) {
+		if req.RequestID != "" {
+			return &payment.RefundResponse{Status: payment.ProviderStatusFailed}, err
+		}
+		return nil, err
+	}
+
 	amountInMinorUnit, err := payment.AmountToMinorUnit(req.Amount, s.currency())
 	if err != nil {
-		return nil, fmt.Errorf("stripe refund: %w", err)
+		return notCreated(fmt.Errorf("stripe refund: %w", err))
 	}
 
 	params := &stripe.RefundCreateParams{
@@ -239,17 +248,21 @@ func (s *Stripe) Refund(ctx context.Context, req payment.RefundRequest) (*paymen
 
 	r, err := s.sc.V1Refunds.Create(ctx, params)
 	if err != nil {
+		var stripeErr *stripe.Error
+		if errors.As(err, &stripeErr) &&
+			stripeErr.HTTPStatusCode >= http.StatusBadRequest &&
+			stripeErr.HTTPStatusCode < http.StatusInternalServerError &&
+			stripeErr.HTTPStatusCode != http.StatusRequestTimeout &&
+			stripeErr.HTTPStatusCode != http.StatusConflict &&
+			stripeErr.HTTPStatusCode != http.StatusTooManyRequests {
+			return notCreated(fmt.Errorf("stripe refund: %w", err))
+		}
 		return nil, fmt.Errorf("stripe refund: %w", err)
-	}
-
-	refundStatus := payment.ProviderStatusPending
-	if r.Status == stripe.RefundStatusSucceeded {
-		refundStatus = payment.ProviderStatusSuccess
 	}
 
 	return &payment.RefundResponse{
 		RefundID: r.ID,
-		Status:   refundStatus,
+		Status:   stripeRefundProviderStatus(r.Status),
 	}, nil
 }
 

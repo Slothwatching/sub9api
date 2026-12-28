@@ -79,3 +79,25 @@ func TestSubscriptionUpgradeRefundCannotRaceAssignment(t *testing.T) {
 	_, err = readUpgrade(o)
 	require.Error(t, err)
 }
+
+func TestSubscriptionUpgradeCreditHandlesDSTTerm(t *testing.T) {
+	base := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	require.True(t, isThirtyDaySubscriptionTerm(base, base.Add(30*24*time.Hour)))
+	require.True(t, isThirtyDaySubscriptionTerm(base, base.AddDate(0, 0, 30)))
+	require.False(t, isThirtyDaySubscriptionTerm(base, base.Add(31*24*time.Hour)))
+
+	// Spring-forward 719h term and fall-back 721h term.
+	springTerm := 719 * time.Hour
+	fallTerm := 721 * time.Hour
+	require.Equal(t, int64(12000), upgradeCreditForTerm(12000, springTerm, springTerm, 0, 100))
+	require.Equal(t, int64(12000), upgradeCreditForTerm(12000, fallTerm, fallTerm, 0, 100))
+	require.Equal(t, int64(11991), upgradeCreditForTerm(12000, 720*time.Hour+30*time.Minute, fallTerm, 0, 100))
+	require.Zero(t, upgradeCreditForTerm(12000, fallTerm+time.Minute, fallTerm, 0, 100))
+
+	if loc, err := time.LoadLocation("America/New_York"); err == nil {
+		start := time.Date(2026, 3, 1, 12, 0, 0, 0, loc)
+		end := start.AddDate(0, 0, 30)
+		require.Equal(t, 719*time.Hour, end.Sub(start))
+		require.True(t, isThirtyDaySubscriptionTerm(start, end))
+	}
+}

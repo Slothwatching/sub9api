@@ -74,3 +74,52 @@ func TestLowSampleAlertSkipsEventLifecycle(t *testing.T) {
 		}
 	}
 }
+
+type activeBreachAlertRepo struct {
+	lowSampleAlertRepo
+	activeEvent   *OpsAlertEvent
+	resolvedCalls int
+}
+
+func (r *activeBreachAlertRepo) GetActiveAlertEvent(context.Context, int64) (*OpsAlertEvent, error) {
+	return r.activeEvent, nil
+}
+func (r *activeBreachAlertRepo) UpdateAlertEventStatus(context.Context, int64, string, *time.Time) error {
+	r.resolvedCalls++
+	return nil
+}
+
+func TestEvaluateOnceDoesNotResolveWhileBreachingBeforeSustained(t *testing.T) {
+	repo := &activeBreachAlertRepo{
+		lowSampleAlertRepo: lowSampleAlertRepo{
+			stubOpsRepo: stubOpsRepo{overview: &OpsDashboardOverview{RequestCountSLA: 20, ErrorRate: 0.5}},
+			rule: &OpsAlertRule{
+				ID:               145,
+				Enabled:          true,
+				MetricType:       "error_rate",
+				Operator:         ">",
+				Threshold:        20,
+				WindowMinutes:    1,
+				SustainedMinutes: 3,
+			},
+		},
+		activeEvent: &OpsAlertEvent{ID: 77, RuleID: 145, Status: OpsAlertStatusFiring},
+	}
+	svc := &OpsAlertEvaluatorService{opsRepo: repo, ruleStates: map[int64]*opsAlertRuleState{}}
+	svc.evaluateOnce(time.Minute)
+	require.Equal(t, 1, svc.ruleStates[145].ConsecutiveBreaches)
+	require.Zero(t, repo.resolvedCalls, "must not resolve an active alert while the metric is still breaching")
+}
+
+func TestComputeRuleMetricOpenAI5hIgnoresNonOpenAIPlatform(t *testing.T) {
+	opsSvc := &OpsService{
+		getOpenAI5hQuotaSummary: func(context.Context, string, *int64) (*OpsOpenAI5hQuotaSummary, error) {
+			return &OpsOpenAI5hQuotaSummary{}, nil
+		},
+	}
+	svc := &OpsAlertEvaluatorService{opsService: opsSvc, opsRepo: &stubOpsRepo{}}
+	rule := &OpsAlertRule{MetricType: "openai_5h_remaining_windows"}
+	val, ok := svc.computeRuleMetric(context.Background(), rule, nil, time.Now().Add(-time.Minute), time.Now(), "anthropic", nil)
+	require.False(t, ok)
+	require.Zero(t, val)
+}
