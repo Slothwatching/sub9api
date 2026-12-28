@@ -81,10 +81,6 @@ func isThirtyDaySubscriptionTerm(startsAt, expiresAt time.Time) bool {
 	return expiresAt.Sub(startsAt) == upgradePeriod || startsAt.AddDate(0, 0, 30).Equal(expiresAt)
 }
 
-func upgradeCredit(principal int64, remaining time.Duration, used, limit float64) int64 {
-	return upgradeCreditForTerm(principal, remaining, upgradePeriod, used, limit)
-}
-
 func upgradeCreditForTerm(principal int64, remaining, term time.Duration, used, limit float64) int64 {
 	if principal <= 0 || term <= 0 || remaining <= 0 || remaining > term || !(used >= 0 && used < limit) || math.IsInf(limit, 0) {
 		return 0

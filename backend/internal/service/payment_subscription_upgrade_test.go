@@ -101,3 +101,8 @@ func TestSubscriptionUpgradeCreditHandlesDSTTerm(t *testing.T) {
 		require.True(t, isThirtyDaySubscriptionTerm(start, end))
 	}
 }
+
+// Fork-local (D174): test helper retained after upgradeCreditForTerm refactor.
+func upgradeCredit(principal int64, remaining time.Duration, used, limit float64) int64 {
+	return upgradeCreditForTerm(principal, remaining, upgradePeriod, used, limit)
+}
