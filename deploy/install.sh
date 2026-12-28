@@ -627,18 +627,27 @@ download_and_extract() {
     trap "rm -rf $TEMP_DIR" EXIT
 
     # Download archive
-    if ! curl -sL "$download_url" -o "$TEMP_DIR/$archive_name"; then
+    if ! curl -fsSL "$download_url" -o "$TEMP_DIR/$archive_name"; then
         print_error "$(msg 'download_failed')"
         exit 1
     fi
 
     # Download and verify checksum
     print_info "$(msg 'verifying_checksum')"
-    if curl -sL "$checksum_url" -o "$TEMP_DIR/checksums.txt" 2>/dev/null; then
-        local expected_checksum=$(grep "$archive_name" "$TEMP_DIR/checksums.txt" | awk '{print $1}')
-        local actual_checksum=$(sha256sum "$TEMP_DIR/$archive_name" | awk '{print $1}')
+    if curl -fsSL "$checksum_url" -o "$TEMP_DIR/checksums.txt" 2>/dev/null; then
+        local expected_checksum actual_checksum
+        expected_checksum=$(grep -F "$archive_name" "$TEMP_DIR/checksums.txt" | awk '{print $1}' | head -n 1 || true)
+        if command -v sha256sum >/dev/null 2>&1; then
+            actual_checksum=$(sha256sum "$TEMP_DIR/$archive_name" | awk '{print $1}')
+        elif command -v shasum >/dev/null 2>&1; then
+            actual_checksum=$(shasum -a 256 "$TEMP_DIR/$archive_name" | awk '{print $1}')
+        else
+            print_error "$(msg 'checksum_failed')"
+            print_error "No SHA-256 checksum tool (sha256sum or shasum) available."
+            exit 1
+        fi
 
-        if [ "$expected_checksum" != "$actual_checksum" ]; then
+        if [ -z "$expected_checksum" ] || [ -z "$actual_checksum" ] || [ "$expected_checksum" != "$actual_checksum" ]; then
             print_error "$(msg 'checksum_failed')"
             print_error "Expected: $expected_checksum"
             print_error "Actual: $actual_checksum"

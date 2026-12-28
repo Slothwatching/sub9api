@@ -422,6 +422,10 @@ prepare_environment() {
     POSTGRES_USER="$(read_env_value POSTGRES_USER sub2api)"
     POSTGRES_PASSWORD="$(read_env_value POSTGRES_PASSWORD)"
     POSTGRES_DB="$(read_env_value POSTGRES_DB sub2api)"
+    POSTGRES_MAX_CONNECTIONS="$(read_env_value POSTGRES_MAX_CONNECTIONS 100)"
+    POSTGRES_SHARED_BUFFERS="$(read_env_value POSTGRES_SHARED_BUFFERS 128MB)"
+    POSTGRES_EFFECTIVE_CACHE_SIZE="$(read_env_value POSTGRES_EFFECTIVE_CACHE_SIZE 4GB)"
+    POSTGRES_MAINTENANCE_WORK_MEM="$(read_env_value POSTGRES_MAINTENANCE_WORK_MEM 64MB)"
     REDIS_PASSWORD="$(read_env_value REDIS_PASSWORD)"
     TZ_VALUE="$(read_env_value TZ Asia/Shanghai)"
     NETWORK_SUBNET="$(read_env_value APPLE_CONTAINER_NETWORK_SUBNET)"
@@ -503,7 +507,12 @@ create_postgres_container() {
         --ulimit nofile=100000:100000 \
         --env-file "${POSTGRES_ENV_FILE}" \
         --volume "${POSTGRES_VOLUME}:/var/lib/postgresql" \
-        "${POSTGRES_IMAGE}" >/dev/null
+        "${POSTGRES_IMAGE}" \
+        postgres \
+        -c "max_connections=${POSTGRES_MAX_CONNECTIONS}" \
+        -c "shared_buffers=${POSTGRES_SHARED_BUFFERS}" \
+        -c "effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE}" \
+        -c "maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM}" >/dev/null
 }
 
 create_redis_container() {
