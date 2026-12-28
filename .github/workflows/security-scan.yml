@@ -15,19 +15,48 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v6
         with:
           go-version-file: backend/go.mod
           check-latest: false
-          cache-dependency-path: backend/go.sum
+          cache: false
       - name: Verify Go version
         run: |
           go version | grep -q 'go1.27.5'
+      - name: Restore Go module cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('backend/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-go.outputs.go-version }}-
+      - name: Compute weekly govulncheck cache key
+        id: cache-key
+        run: echo "week=$(date -u +%Y-W%V)" >> "$GITHUB_OUTPUT"
+      - name: Restore govulncheck binary cache
+        id: govulncheck-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/sub9api-govulncheck
+          key: govulncheck-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.cache-key.outputs.week }}
       - name: Run govulncheck
         working-directory: backend
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./...
+          set -euo pipefail
+          bin_dir="$HOME/.cache/sub9api-govulncheck"
+          if [ ! -x "$bin_dir/govulncheck" ]; then
+            mkdir -p "$bin_dir"
+            GOBIN="$bin_dir" go install golang.org/x/vuln/cmd/govulncheck@latest
+          fi
+          "$bin_dir/govulncheck" ./...
+      - name: Save govulncheck binary cache
+        if: ${{ steps.govulncheck-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/sub9api-govulncheck
+          key: ${{ steps.govulncheck-cache.outputs.cache-primary-key }}
 
   frontend-security:
     runs-on: ubuntu-latest
