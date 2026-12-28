@@ -148,6 +148,20 @@ def main() -> int:
     with open(args.audit, "r", encoding="utf-8") as handle:
         audit = json.load(handle)
 
+    if not isinstance(audit, dict):
+        sys.stderr.write("Invalid audit report: expected a JSON object.\n")
+        return 1
+    if audit.get("error"):
+        sys.stderr.write(f"pnpm audit failed: {audit['error']}\n")
+        return 1
+    if not isinstance(audit.get("advisories"), dict) and not isinstance(
+        audit.get("vulnerabilities"), dict
+    ):
+        sys.stderr.write(
+            "Invalid audit report: missing advisories/vulnerabilities fields.\n"
+        )
+        return 1
+
     # 读取异常清单并建立索引，便于快速匹配包名 + advisory。
     exceptions = parse_exceptions(args.exceptions)
     exception_index = {}

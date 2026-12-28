@@ -1,6 +1,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -46,7 +47,11 @@ class MigrationReviewTest(unittest.TestCase):
             root = Path(directory)
             for path in ["/srv/sub9api", "/opt/sub9api/config", "/run"]:
                 (root / path.lstrip("/")).mkdir(parents=True)
-                script = script.replace(path, str(root / path.lstrip("/")))
+            script = re.sub(
+                r"/srv/sub9api|/opt/sub9api/config|/run",
+                lambda match: str(root / match.group(0).lstrip("/")),
+                script,
+            )
             flock = root / "flock"
             flock.write_text('#!/bin/sh\nexit "${LOCK_RESULT:-0}"\n')
             flock.chmod(0o700)

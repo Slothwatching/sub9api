@@ -607,9 +607,10 @@ func buildPublicOrderResult(order *dbent.PaymentOrder) PublicOrderResult {
 
 func buildPublicOrderVerifyResult(order *dbent.PaymentOrder) PublicOrderVerifyResult {
 	return PublicOrderVerifyResult{
-		OutTradeNo:  order.OutTradeNo,
-		Status:      order.Status,
-		Paid:        publicOrderStatusPaid(order.Status),
+		OutTradeNo: order.OutTradeNo,
+		Status:     order.Status,
+		// Fork-local (D174): preserve Paid=true when PaidAt is set (e.g. paid-but-failed fulfillment).
+		Paid:        order.PaidAt != nil || publicOrderStatusPaid(order.Status),
 		CreatedAt:   order.CreatedAt,
 		ExpiresAt:   order.ExpiresAt,
 		PaidAt:      order.PaidAt,

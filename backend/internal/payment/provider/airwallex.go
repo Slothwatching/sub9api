@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -259,18 +260,33 @@ func (a *Airwallex) VerifyNotification(_ context.Context, rawBody string, header
 	}, nil
 }
 
+type airwallexHTTPError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *airwallexHTTPError) Error() string {
+	return fmt.Sprintf("HTTP %d: %s", e.StatusCode, e.Message)
+}
+
 func (a *Airwallex) Refund(ctx context.Context, req payment.RefundRequest) (*payment.RefundResponse, error) {
+	notCreated := func(err error) (*payment.RefundResponse, error) {
+		if req.RequestID != "" {
+			return &payment.RefundResponse{Status: payment.ProviderStatusFailed}, err
+		}
+		return nil, err
+	}
 	intentID := strings.TrimSpace(req.TradeNo)
 	if intentID == "" {
-		return nil, fmt.Errorf("airwallex refund missing payment intent id")
+		return notCreated(fmt.Errorf("airwallex refund missing payment intent id"))
 	}
 	amount, err := decimal.NewFromString(req.Amount)
 	if err != nil || amount.LessThanOrEqual(decimal.Zero) {
-		return nil, fmt.Errorf("airwallex refund: invalid amount %s", req.Amount)
+		return notCreated(fmt.Errorf("airwallex refund: invalid amount %s", req.Amount))
 	}
 	token, err := a.accessToken(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("airwallex auth: %w", err)
+		return notCreated(fmt.Errorf("airwallex auth: %w", err))
 	}
 
 	payload := airwallexCreateRefundRequest{
@@ -288,6 +304,15 @@ func (a *Airwallex) Refund(ctx context.Context, req payment.RefundRequest) (*pay
 
 	var resp airwallexRefund
 	if err := a.doJSON(ctx, http.MethodPost, "/pa/refunds/create", token, payload, &resp); err != nil {
+		var httpErr *airwallexHTTPError
+		if errors.As(err, &httpErr) &&
+			httpErr.StatusCode >= http.StatusBadRequest &&
+			httpErr.StatusCode < http.StatusInternalServerError &&
+			httpErr.StatusCode != http.StatusRequestTimeout &&
+			httpErr.StatusCode != http.StatusConflict &&
+			httpErr.StatusCode != http.StatusTooManyRequests {
+			return notCreated(fmt.Errorf("airwallex refund: %w", err))
+		}
 		return nil, fmt.Errorf("airwallex refund: %w", err)
 	}
 	if strings.TrimSpace(resp.ID) == "" {
@@ -445,7 +470,7 @@ func (a *Airwallex) doJSON(ctx context.Context, method, path, token string, payl
 		return err
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		return fmt.Errorf("HTTP %d: %s", status, summarizeAirwallexResponse(body))
+		return &airwallexHTTPError{StatusCode: status, Message: summarizeAirwallexResponse(body)}
 	}
 	if out == nil || len(bytes.TrimSpace(body)) == 0 {
 		return nil

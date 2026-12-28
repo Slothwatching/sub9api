@@ -68,7 +68,7 @@ func (s *PaymentService) previouslySettledRefundAmount(ctx context.Context, orde
 }
 
 func refundQueryAmount(order *dbent.PaymentOrder, plan *RefundPlan) float64 {
-	if plan.previousRefundAmount > 0 {
+	if plan != nil && plan.GatewayAmount > 0 {
 		return plan.GatewayAmount
 	}
 	return order.RefundAmount

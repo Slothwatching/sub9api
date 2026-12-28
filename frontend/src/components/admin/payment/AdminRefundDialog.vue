@@ -104,7 +104,7 @@
             step="0.01"
             min="0.01"
             :max="maxRefundable"
-            :readonly="refundRemainder || !!(order?.plan_change && order.status === 'FAILED')"
+            :readonly="refundRemainder || isUnassignedSubscriptionRefund"
             class="input pl-7"
             required
           />
@@ -219,6 +219,13 @@ const actuallyRefunded = computed(() => {
 
 const refundRemainder = computed(() => props.order?.can_refund_remainder === true)
 
+const isUnassignedSubscriptionRefund = computed(() =>
+  !!props.order && (
+    (!!props.order.plan_change && props.order.status === 'FAILED') ||
+    (!!props.order.scheduled_activation_at && ['SCHEDULED', 'PAID', 'FAILED'].includes(props.order.status))
+  )
+)
+
 const maxRefundable = computed(() => {
   if (!props.order) return 0
   return Number((props.order.amount - actuallyRefunded.value).toFixed(2))
@@ -252,7 +259,7 @@ watch(() => props.show, (val) => {
       form.amount = maxRefundable.value
     }
     form.reason = props.order.refund_request_reason || ''
-    form.deduct_balance = true
+    form.deduct_balance = !(props.order.plan_change === 'upgrade' && props.order.status === 'COMPLETED')
     form.force = false
   }
 })

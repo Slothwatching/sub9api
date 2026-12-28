@@ -63,8 +63,11 @@ def main():
     script = ""
     if present:
         review = json.loads(git("show", manifest))
-        script = approval_script(review, args.source_sha, fingerprint(args.source_sha), fingerprint(review["baseline_sha"]))
-        subprocess.run(["git", "merge-base", "--is-ancestor", review["baseline_sha"], args.source_sha], check=True)
+        baseline_sha = review.get("baseline_sha")
+        if not isinstance(baseline_sha, str) or not re.fullmatch(r"[a-f0-9]{40}", baseline_sha):
+            raise ValueError("Invalid migration review identifier")
+        script = approval_script(review, args.source_sha, fingerprint(args.source_sha), fingerprint(baseline_sha))
+        subprocess.run(["git", "merge-base", "--is-ancestor", baseline_sha, args.source_sha], check=True)
     args.output.write_text(script)
 
 

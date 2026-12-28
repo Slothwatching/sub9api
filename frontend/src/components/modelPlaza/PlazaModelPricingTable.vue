@@ -124,8 +124,8 @@
               <div>{{ t('modelPlaza.table.imageTokenPaid') }}</div>
               <div>{{ t('modelPlaza.table.imageTokenScope') }}</div>
               <div v-for="(tier, idx) in m.image_token_tiers" :key="idx">
-                {{ tier.label }} {{ t('modelPlaza.table.imageTokenInput') }} {{ paidPerMillion(tier.input, period) }} ·
-                {{ t('modelPlaza.table.imageTokenOutput') }} {{ paidPerMillion(tier.output, period) }} ·
+                {{ tier.label }} {{ t('modelPlaza.table.imageTokenInput') }} {{ paidImageTokenPerMillion(tier.input, period) }} ·
+                {{ t('modelPlaza.table.imageTokenOutput') }} {{ paidImageTokenPerMillion(tier.output, period) }} ·
                 {{ t('modelPlaza.table.imageTokenCache') }} {{ paidPerMillion(tier.cache_read, period) }}
               </div>
             </div>
@@ -471,6 +471,14 @@ function paidPerMillion(value: number | null | undefined, period: PlazaTimePrici
   if (value == null) return '-'
   const rate = period ? periodRate(period) : effectiveRate.value
   return formatScaled(value * rate, PER_MILLION, MIN_DECIMALS)
+}
+
+function paidImageTokenPerMillion(value: number | null | undefined, period: PlazaTimePricingPeriod | null = null): string {
+  if (value == null) return '-'
+  if (props.imageRateIndependent === true) {
+    return formatScaled(value * Math.max(0, props.imageRateMultiplier ?? 1), PER_MILLION, MIN_DECIMALS)
+  }
+  return paidPerMillion(value, period)
 }
 
 /** 图片和视频分别使用对应的独立倍率开关。 */

@@ -800,3 +800,62 @@ func (p *refundQueryProviderTestDouble) QueryRefund(_ context.Context, req payme
 	p.lastQuery = req
 	return p.refundResponse, nil
 }
+
+func TestRestoreStatusPreservesNonCompletedStatus(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	svc := &PaymentService{entClient: client}
+
+	for _, status := range []string{OrderStatusScheduled, OrderStatusPaid, OrderStatusFailed, OrderStatusRefundFailed, OrderStatusRefundRequested} {
+		order := createCompletedRefundableOrderForTest(t, ctx, client, "restore-"+status)
+		order = client.PaymentOrder.UpdateOneID(order.ID).SetStatus(status).SaveX(ctx)
+		client.PaymentOrder.UpdateOneID(order.ID).SetStatus(OrderStatusRefunding).SaveX(ctx)
+
+		svc.restoreStatus(ctx, &RefundPlan{OrderID: order.ID, Order: order})
+		reloaded := client.PaymentOrder.GetX(ctx, order.ID)
+		require.Equal(t, status, reloaded.Status)
+	}
+
+	// Must not overwrite an order that has already transitioned out of REFUNDING.
+	completed := createCompletedRefundableOrderForTest(t, ctx, client, "restore-already-completed")
+	scheduled := *completed
+	scheduled.Status = OrderStatusScheduled
+	svc.restoreStatus(ctx, &RefundPlan{OrderID: completed.ID, Order: &scheduled})
+	require.Equal(t, OrderStatusCompleted, client.PaymentOrder.GetX(ctx, completed.ID).Status)
+}
+
+func TestRollbackRefundRestoresRevokedSubscription(t *testing.T) {
+	deletedAt := time.Now().Add(-time.Minute)
+	subRepo := &restoreUserSubRepoStub{
+		sub: &UserSubscription{
+			ID:        1,
+			UserID:    10,
+			GroupID:   20,
+			Status:    SubscriptionStatusActive,
+			ExpiresAt: time.Now().Add(24 * time.Hour),
+			DeletedAt: &deletedAt,
+		},
+	}
+	subSvc := NewSubscriptionService(groupRepoNoop{}, subRepo, nil, nil, nil)
+	t.Cleanup(subSvc.Stop)
+
+	svc := &PaymentService{subscriptionSvc: subSvc}
+	ok := svc.RollbackRefund(context.Background(), &RefundPlan{
+		OrderID:         99,
+		Order:           &dbent.PaymentOrder{ID: 99, UserID: 10},
+		DeductionType:   payment.DeductionTypeSubscription,
+		SubscriptionID:  1,
+		SubDaysToDeduct: 30,
+		SubRevoked:      true,
+	}, errors.New("gateway rejected"))
+
+	require.True(t, ok)
+	require.Equal(t, 1, subRepo.restoreCalls)
+	require.Equal(t, SubscriptionStatusActive, subRepo.restoredStatus)
+}
+
+func TestRefundQueryAmountUsesGatewayAmount(t *testing.T) {
+	order := &dbent.PaymentOrder{RefundAmount: 80}
+	require.Equal(t, 64.0, refundQueryAmount(order, &RefundPlan{GatewayAmount: 64}))
+	require.Equal(t, 80.0, refundQueryAmount(order, &RefundPlan{}))
+}

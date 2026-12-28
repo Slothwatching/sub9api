@@ -381,3 +381,31 @@ func TestVerifyOrderPublicRejectsBlankOutTradeNo(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, resp.Code)
 	require.Equal(t, "INVALID_OUT_TRADE_NO", resp.Reason)
 }
+
+func TestBuildPublicOrderVerifyResultMarksRechargingAndPaidFailedAsPaid(t *testing.T) {
+	paidAt := time.Now().UTC()
+	recharging := buildPublicOrderVerifyResult(&dbent.PaymentOrder{
+		OutTradeNo: "recharging-1",
+		Status:     service.OrderStatusRecharging,
+		CreatedAt:  paidAt,
+		ExpiresAt:  paidAt.Add(time.Hour),
+	})
+	require.True(t, recharging.Paid)
+
+	paidFailed := buildPublicOrderVerifyResult(&dbent.PaymentOrder{
+		OutTradeNo: "paid-failed-1",
+		Status:     service.OrderStatusFailed,
+		PaidAt:     &paidAt,
+		CreatedAt:  paidAt,
+		ExpiresAt:  paidAt.Add(time.Hour),
+	})
+	require.True(t, paidFailed.Paid)
+
+	unpaidFailed := buildPublicOrderVerifyResult(&dbent.PaymentOrder{
+		OutTradeNo: "unpaid-failed-1",
+		Status:     service.OrderStatusFailed,
+		CreatedAt:  paidAt,
+		ExpiresAt:  paidAt.Add(time.Hour),
+	})
+	require.False(t, unpaidFailed.Paid)
+}

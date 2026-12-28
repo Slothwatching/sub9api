@@ -581,7 +581,12 @@ watch(() => route.query.tab, (tab) => {
 
 function selectTab(tab: 'recharge' | 'subscription') {
   activeTab.value = tab
-  void router.replace({ query: { ...route.query, tab } })
+  const nextQuery: Record<string, (typeof route.query)[string]> = { ...route.query, tab }
+  delete nextQuery.upgrade
+  delete nextQuery.separate
+  delete nextQuery.group
+  delete nextQuery.plan_id
+  void router.replace({ query: nextQuery })
 }
 
 const tabs = computed(() => {
@@ -806,6 +811,15 @@ watch(() => [payBaseAmount.value, selectedMethod.value] as const, ([amt, method]
   if (amt <= 0 || amountFitsMethod(amt, method)) return
   const available = enabledMethods.value.find((m) => amountFitsMethod(amt, m))
   if (available) selectedMethod.value = available
+})
+
+// Auto-switch subscription/upgrade checkout to the first available method (e.g. CNY for upgrades)
+watch(() => [activeTab.value, selectedPlan.value, subMethodOptions.value, selectedMethod.value] as const, ([tab, plan, options, method]) => {
+  if (tab !== 'subscription' || !plan) return
+  const current = options.find((opt) => opt.type === method)
+  if (current?.available) return
+  const firstAvailable = options.find((opt) => opt.available)
+  if (firstAvailable) selectedMethod.value = firstAvailable.type
 })
 
 // Payment button class: follows selected payment method color
