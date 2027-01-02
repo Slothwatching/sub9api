@@ -2,6 +2,7 @@
   <AppLayout>
     <div class="card mb-4 space-y-2 p-4" role="status"><p class="font-medium">{{ t(`commercial.status.${displayStatus}`) }}</p><p class="text-sm text-gray-500 dark:text-dark-300">{{ t("commercial.status.note") }}</p><p v-if="loadFailed" class="text-sm">{{ t("commercial.status.stale") }}</p><p v-if="lastChecked" class="text-xs">{{ t("commercial.status.updated", { time: lastChecked }) }}</p></div>
     <MonitorHero
+      v-model:sort-by-availability="sortByAvailability"
       :overall-status="displayStatus"
       :interval-seconds="DEFAULT_INTERVAL_SECONDS"
       :window="currentWindow"
@@ -16,7 +17,7 @@
     </p>
     <MonitorCardGrid
       v-if="loading || !items.length || visibleItems.length > 0"
-      :items="visibleItems"
+      :items="orderedItems"
       :window="currentWindow"
       :countdown-seconds="countdown"
       :loading="loading"
@@ -35,6 +36,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useLocalStorage } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -66,6 +68,7 @@ const loadFailed = ref(false)
 const displayStatus = computed(() => loading.value ? 'loading' : loadFailed.value ? 'error' : !items.value.length ? 'empty' : overallStatus.value)
 const lastChecked = computed(() => { const dates = items.value.flatMap(item => item.timeline ?? []).map(point => point.checked_at).filter(Boolean).sort(); return dates.length ? new Date(dates[dates.length - 1]).toLocaleString() : '' })
 const currentWindow = ref<MonitorWindow>('7d')
+const sortByAvailability = useLocalStorage('channel-status-sort-24h', false)
 const detailCache = reactive<Record<number, UserMonitorDetail>>({})
 const showDetail = ref(false)
 const detailTarget = ref<UserMonitorView | null>(null)
@@ -83,6 +86,12 @@ const autoRefresh = useAutoRefresh({
 const countdown = autoRefresh.countdown
 
 // ── Computed ──
+const orderedItems = computed(() => {
+  if (!sortByAvailability.value) return visibleItems.value
+  // Keep ties in server order and place missing samples below a measured 0%.
+  return [...visibleItems.value].sort((a, b) => (b.availability_24h ?? -1) - (a.availability_24h ?? -1))
+})
+
 const overallStatus = computed<OverallStatus>(() => {
   if (items.value.length === 0) return 'empty'
   for (const it of items.value) {
