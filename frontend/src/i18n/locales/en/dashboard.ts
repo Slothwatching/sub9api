@@ -603,6 +603,9 @@ export default {
     retiredHidden: 'Some retired-model monitors are hidden. Overall status includes all monitors.',
     allRetiredHidden: 'No current-model monitors to display. Overall status includes retired-model monitors.',
     closeDetail: 'Close',
+    last24h: 'Last 24 hours',
+    sortBy24h: 'Sort by 24h availability',
+    defaultOrder: 'Restore default order',
     windowTab: {
       '7d': '7 days',
       '15d': '15 days',

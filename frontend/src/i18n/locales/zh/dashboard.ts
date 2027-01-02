@@ -608,6 +608,9 @@ export default {
     retiredHidden: '部分已退役模型的监测卡片已隐藏。总体状态包含所有监测。',
     allRetiredHidden: '暂无可展示的现役模型监测。总体状态包含已退役模型的监测。',
     closeDetail: '关闭',
+    last24h: '近 24 小时',
+    sortBy24h: '按近 24 小时可用率排序',
+    defaultOrder: '恢复默认顺序',
     windowTab: {
       '7d': '7 天',
       '15d': '15 天',
